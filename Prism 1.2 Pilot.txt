@@ -1,0 +1,32 @@
+Prism 1.2 Pilot
+
+1. Training
+   a. Audits
+   b. Virtual Audit
+   c. Follow-ups
+
+2. QA
+   a. Audits (All 5)
+   b. RCA & CAPA
+   C. Draft, Editing Post submission.
+
+3. Finance
+   a. Audit
+   b. Admin Bulk download
+
+4. Ops
+   a. Audit
+   b. Follow-ups
+   c. CAPA Validation
+
+5. HR
+   a. Pulse Connect
+   b. TAT Tracker & References
+   c. Exit Analysis
+
+6. Bench Planning
+   a. Barista To Buddy trainer
+   b. Barista to Shift manager
+   c. Shift manager to Assistant Store manager
+   d. Assistant Store Manager to Store Manager
+   e. Store Manager to Area Manager
