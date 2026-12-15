@@ -1,0 +1,346 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
+import { api, internal } from "./_generated/api";
+import schema from "./schema";
+import { sha256Hex } from "./security";
+
+const sent: { to: string; html: string }[] = [];
+vi.mock("resend", () => ({
+  Resend: class {
+    emails = { send: async (a: any) => { sent.push({ to: a.to, html: a.html }); return { error: null }; } };
+  },
+}));
+
+const modules = import.meta.glob("./**/*.ts");
+const FAIL = { success: false, error: "INVALID_OR_EXPIRED_CODE" };
+const codeFrom = (html: string) => /(\d{6})</.exec(html)![1];
+
+async function setup() {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async (ctx) => {
+    const mk = (o: any) => ctx.db.insert("employees", { phone: "1", isActive: true, ...o });
+    return {
+      superAdmin: await mk({ employeeId: "E1", name: "Super", email: "super@x.in", department: "Admin", role: "SuperAdmin" }),
+      superRoleOnly: await mk({ employeeId: "E2", name: "SuperRole", email: "superrole@x.in", department: "Legal", role: "SuperAdmin" }),
+      deptAdmin: await mk({ employeeId: "E3", name: "LegalAdmin", email: "ladmin@x.in", department: "Legal", role: "Admin" }),
+      bd: await mk({ employeeId: "E4", name: "BD", email: "bd@x.in", department: "BD", role: "Viewer" }),
+      roleless: await mk({ employeeId: "E5", name: "NoRole", email: "norole@x.in", department: "Admin" }),
+      inactive: await mk({ employeeId: "E6", name: "Gone", email: "gone@x.in", department: "BD", role: "Viewer", isActive: false }),
+    };
+  });
+  const login = async (id: any, expiresAt = Date.now() + 3600_000) =>
+    t.run(async (ctx) => {
+      const token = "tok-" + id + "-" + Math.random();
+      await ctx.db.insert("sessions", { employeeId: id, token, expiresAt });
+      return token;
+    });
+  return { t, ids, login };
+}
+
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-15T10:00:00Z")); sent.length = 0; process.env.RESEND_API_KEY = "test"; });
+afterEach(() => { vi.useRealTimers(); delete process.env.PRISM_SYNC_SECRET; });
+
+describe("login codes", () => {
+  test("unknown / inactive email: same answer, nothing stored or sent", async () => {
+    const { t } = await setup();
+    for (const email of ["nobody@x.in", "gone@x.in", "", "a".repeat(300) + "@x.in"]) {
+      expect(await t.mutation(api.auth.requestOtp, { email })).toEqual({ success: true });
+    }
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(sent).toHaveLength(0);
+    expect(await t.run((c) => c.db.query("login_otps").collect())).toHaveLength(0);
+    expect(await t.run((c) => c.db.query("login_throttle").collect())).toHaveLength(0);
+  });
+
+  test("known email: same answer, email sent, only a hash stored, code is 6 digits", async () => {
+    const { t } = await setup();
+    expect(await t.mutation(api.auth.requestOtp, { email: " BD@x.in " })).toEqual({ success: true });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(sent).toHaveLength(1);
+    const code = codeFrom(sent[0].html);
+    const [row] = await t.run((c) => c.db.query("login_otps").collect());
+    expect(row.code).toMatch(/^[0-9a-f]{64}$/);
+    expect(row.code).not.toContain(code);
+    expect(row.attempts).toBe(0);
+    expect(row.code).toBe(await sha256Hex(`bd@x.in:${code}`));
+  });
+
+  test("codes look random: 200 draws, all 6 digits, many distinct, first digit varies", async () => {
+    const { secureSixDigitCode } = await import("./security");
+    const seen = new Set<string>();
+    const lead = new Set<string>();
+    for (let i = 0; i < 200; i++) { const c = secureSixDigitCode(); expect(c).toMatch(/^\d{6}$/); seen.add(c); lead.add(c[0]); }
+    expect(seen.size).toBeGreaterThan(195);
+    expect(lead.size).toBeGreaterThan(6);
+  });
+
+  test("60s cooldown: second request inside the window sends nothing new", async () => {
+    const { t } = await setup();
+    await t.mutation(api.auth.requestOtp, { email: "bd@x.in" });
+    await t.mutation(api.auth.requestOtp, { email: "bd@x.in" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(sent).toHaveLength(1);
+    expect(await t.run((c) => c.db.query("login_otps").collect())).toHaveLength(1);
+  });
+
+  test("hourly cap: 5 codes per hour, 6th suppressed, allowed again after the hour", async () => {
+    const { t } = await setup();
+    for (let i = 0; i < 7; i++) {
+      await t.mutation(api.auth.requestOtp, { email: "bd@x.in" });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      vi.setSystemTime(Date.now() + 61_000);
+    }
+    expect(sent).toHaveLength(5);
+    vi.setSystemTime(Date.now() + 3600_000);
+    await t.mutation(api.auth.requestOtp, { email: "bd@x.in" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(sent).toHaveLength(6);
+  });
+
+  async function issue(t: any, email = "bd@x.in") {
+    await t.mutation(api.auth.requestOtp, { email });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    return codeFrom(sent[sent.length - 1].html);
+  }
+
+  test("correct code logs in once; replay fails; old session replaced", async () => {
+    const { t, ids } = await setup();
+    const old = await t.run((c) => c.db.insert("sessions", { employeeId: ids.bd, token: "old", expiresAt: Date.now() + 1e6 }));
+    const code = await issue(t);
+    const r: any = await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code });
+    expect(r.success).toBe(true);
+    expect(r.token.length).toBeGreaterThan(40);
+    expect(r.employee).toMatchObject({ email: "bd@x.in", department: "BD" });
+    expect(await t.run((c) => c.db.get(old))).toBeNull();
+    expect(await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code })).toEqual(FAIL);
+    expect(await t.query(api.auth.getCurrentUser, { token: r.token })).toMatchObject({ email: "bd@x.in" });
+  });
+
+  test("5 wrong guesses kill the code, even if the 6th is right; counter persists between tries", async () => {
+    const { t } = await setup();
+    const code = await issue(t);
+    const wrong = code === "000000" ? "111111" : "000000";
+    for (let i = 1; i <= 4; i++) {
+      expect(await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code: wrong })).toEqual(FAIL);
+      const [row] = await t.run((c) => c.db.query("login_otps").collect());
+      expect(row.attempts).toBe(i);
+    }
+    expect(await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code: wrong })).toEqual(FAIL);
+    expect(await t.run((c) => c.db.query("login_otps").collect())).toHaveLength(0);
+    expect(await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code })).toEqual(FAIL);
+  });
+
+  test("4 wrong then right still works", async () => {
+    const { t } = await setup();
+    const code = await issue(t);
+    const wrong = code === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 4; i++) await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code: wrong });
+    expect((await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code })) as any).toMatchObject({ success: true });
+  });
+
+  test("every failure looks identical: no code, expired, malformed, unknown email, deactivated after issue", async () => {
+    const { t, ids } = await setup();
+    expect(await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code: "123456" })).toEqual(FAIL);
+    expect(await t.mutation(api.auth.verifyOtp, { email: "nobody@x.in", code: "123456" })).toEqual(FAIL);
+    const code = await issue(t);
+    expect(await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code: "abc" })).toEqual(FAIL);
+    expect(await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code: "" })).toEqual(FAIL);
+    vi.setSystemTime(Date.now() + 5 * 60_000 + 1000);
+    expect(await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code })).toEqual(FAIL);
+    vi.setSystemTime(Date.now() + 3600_000);
+    const code2 = await issue(t);
+    await t.run((c) => c.db.patch(ids.bd, { isActive: false }));
+    expect(await t.mutation(api.auth.verifyOtp, { email: "bd@x.in", code: code2 })).toEqual(FAIL);
+  });
+
+  test("one email's code cannot be used for another email", async () => {
+    const { t } = await setup();
+    const code = await issue(t, "bd@x.in");
+    await issue(t, "ladmin@x.in");
+    expect(await t.mutation(api.auth.verifyOtp, { email: "ladmin@x.in", code })).toEqual(FAIL);
+  });
+
+  test("logout kills the session; expired session is rejected", async () => {
+    const { t, ids, login } = await setup();
+    const tok = await login(ids.bd);
+    expect(await t.query(api.auth.getCurrentUser, { token: tok })).not.toBeNull();
+    await t.mutation(api.auth.logout, { token: tok });
+    expect(await t.query(api.auth.getCurrentUser, { token: tok })).toBeNull();
+    const exp = await login(ids.bd, Date.now() - 1);
+    expect(await t.query(api.auth.getCurrentUser, { token: exp })).toBeNull();
+  });
+});
+
+describe("data queries need a login", () => {
+  async function withStore() {
+    const s = await setup();
+    const store = await s.t.run(async (ctx) => {
+      const storeId = await ctx.db.insert("stores", { storeId: "S1", name: "S", locationDetails: { address: "a", city: "c", state: "s", pincode: "1" }, targetDoo: "2027-01-01T00:00:00.000Z", actualProjectedDoo: "", status: "PIPELINE", createdBy: s.ids.bd });
+      const taskId = await ctx.db.insert("tasks", { storeId, department: "Legal", taskName: "T", statutoryDeadline: "2027-01-01T00:00:00.000Z", currentClosureDate: "2027-01-01T00:00:00.000Z", isCompleted: false });
+      return { storeId, taskId };
+    });
+    return { ...s, ...store };
+  }
+  const calls = (x: any) => [
+    ["listStores", () => x.t.query(api.stores.listStores, { token: x.tok })],
+    ["listStoresWithTasks", () => x.t.query(api.stores.listStoresWithTasks, { token: x.tok })],
+    ["getStore", () => x.t.query(api.stores.getStore, { token: x.tok, storeId: x.storeId })],
+    ["getStoreTasks", () => x.t.query(api.tasks.getStoreTasks, { token: x.tok, storeId: x.storeId })],
+    ["getTaskHistory", () => x.t.query(api.tasks.getTaskHistory, { token: x.tok, taskId: x.taskId })],
+    ["getStoreHistory", () => x.t.query(api.tasks.getStoreHistory, { token: x.tok, storeId: x.storeId })],
+    ["getDepartmentMetrics", () => x.t.query(api.tasks.getDepartmentMetrics, { token: x.tok })],
+    ["getPermissions", () => x.t.query(api.employees.getPermissions, { token: x.tok })],
+    ["listStandards", () => x.t.query(api.employees.listStandards, { token: x.tok })],
+  ] as [string, () => Promise<unknown>][];
+
+  test("garbage, empty, expired token and deactivated user are all refused; valid token works", async () => {
+    const x: any = await withStore();
+    for (const tok of ["garbage", "", await x.login(x.ids.bd, Date.now() - 1)]) {
+      x.tok = tok;
+      for (const [name, fn] of calls(x)) await expect(fn(), `${name} with ${JSON.stringify(tok).slice(0, 12)}`).rejects.toThrow(/UNAUTHORIZED/);
+    }
+    x.tok = await x.login(x.ids.inactive);
+    for (const [name, fn] of calls(x)) await expect(fn(), name).rejects.toThrow(/ACCOUNT_DEACTIVATED/);
+    x.tok = await x.login(x.ids.bd);
+    for (const [name, fn] of calls(x)) await expect(fn(), name).resolves.toBeDefined();
+  });
+
+  test("browser-reachable surface: upsert + seed are internal-only, open employees.list is gone", async () => {
+    // convex-test does not enforce public/private on direct calls, so assert the registration itself:
+    // an internal function is never exposed to the Convex client API.
+    const emp = await import("./employees");
+    for (const name of ["upsertCachedEmployee", "seedDemoEmployee"]) {
+      const fn: any = (emp as any)[name];
+      expect(fn.isInternal, name).toBe(true);
+      expect(fn.isPublic, name).toBeFalsy();
+    }
+    expect((emp as any).list).toBeUndefined();
+    for (const name of ["listAll", "createEmployee", "updateRole", "getPermissions"]) {
+      expect((emp as any)[name].isPublic, name).toBe(true);
+    }
+  });
+});
+
+describe("webhook", () => {
+  const post = (t: any, body: unknown, headers: Record<string, string> = {}) =>
+    t.fetch("/webhooks/sync-employee", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) });
+  const good = { employeeId: "E9", name: "New", email: "New@x.in", phone: "9", department: "HR" };
+
+  test("closed when no secret is configured, even with a header", async () => {
+    const { t } = await setup();
+    expect((await post(t, good, { "X-Prism-Signature": "anything" })).status).toBe(503);
+    expect((await post(t, good)).status).toBe(503);
+  });
+  test("rejects missing / wrong / prefix-only signature", async () => {
+    process.env.PRISM_SYNC_SECRET = "s3cret-value";
+    const { t } = await setup();
+    expect((await post(t, good)).status).toBe(401);
+    expect((await post(t, good, { "X-Prism-Signature": "wrong" })).status).toBe(401);
+    expect((await post(t, good, { "X-Prism-Signature": "s3cret" })).status).toBe(401);
+    expect((await post(t, good, { "X-Prism-Signature": "S3CRET-VALUE" })).status).toBe(401);
+    expect((await post(t, good, { "X-Prism-Signature": "s3cret-valuX" })).status).toBe(401);
+    expect(await t.run((c) => c.db.query("employees").collect())).toHaveLength(6);
+  });
+  test("valid secret + payload creates a role-less employee (lower-cased email); update keeps role", async () => {
+    process.env.PRISM_SYNC_SECRET = "s3cret-value";
+    const { t } = await setup();
+    const h = { "X-Prism-Signature": "s3cret-value" };
+    expect((await post(t, good, h)).status).toBe(200);
+    let e = (await t.run((c) => c.db.query("employees").collect())).find((x: any) => x.employeeId === "E9")!;
+    expect(e).toMatchObject({ email: "new@x.in", department: "HR", isActive: true });
+    expect(e.role).toBeUndefined();
+    await t.run((c) => c.db.patch(e._id, { role: "Editor" }));
+    expect((await post(t, { ...good, name: "Renamed", isActive: false }, h)).status).toBe(200);
+    e = (await t.run((c) => c.db.get(e._id)))!;
+    expect(e).toMatchObject({ name: "Renamed", isActive: false, role: "Editor" });
+  });
+  test("bad payloads: Admin dept, unknown dept, missing field, wrong types, bad JSON, non-object", async () => {
+    process.env.PRISM_SYNC_SECRET = "s3cret-value";
+    const { t } = await setup();
+    const h = { "X-Prism-Signature": "s3cret-value" };
+    for (const b of [{ ...good, department: "Admin" }, { ...good, department: "Nope" }, { ...good, email: "no-at" }, { ...good, name: "" }, { ...good, phone: 5 }, { ...good, isActive: "yes" }, { ...good, employeeId: undefined }, "{not json", "null", "[]", "5"]) {
+      expect((await post(t, b as any, h)).status, JSON.stringify(b)).toBe(400);
+    }
+    expect(await t.run((c) => c.db.query("employees").collect())).toHaveLength(6);
+  });
+});
+
+describe("admin rules", () => {
+  const emp = { employeeId: "N1", name: "N", email: "n@x.in", phone: "1", department: "HR" as const, role: "Viewer" as const, designation: "d" };
+  const upd = (e: any, id: any, over: any = {}) => ({ targetEmployeeId: id, name: e.name, email: e.email, phone: e.phone, department: e.department, role: e.role ?? "Viewer", designation: e.designation ?? "", isActive: e.isActive, ...over });
+
+  test("only super admins create/update people and the permission matrix", async () => {
+    const { t, ids, login } = await setup();
+    for (const who of [ids.bd, ids.deptAdmin]) {
+      const token = await login(who);
+      await expect(t.mutation(api.employees.createEmployee, { token, ...emp })).rejects.toThrow(/FORBIDDEN/);
+      await expect(t.mutation(api.employees.updateRole, { token, ...upd({ name: "x", email: "x@x.in", phone: "1", department: "BD", isActive: true }, ids.bd) })).rejects.toThrow(/FORBIDDEN/);
+      await expect(t.mutation(api.employees.updatePermission, { token, designationOrRole: "x", canCreateStore: true, canLockSam: true, canUpdateTasks: true, canToggleComplete: true, canEditSettings: true })).rejects.toThrow(/FORBIDDEN/);
+    }
+    for (const who of [ids.superAdmin, ids.superRoleOnly]) {
+      const token = await login(who);
+      await t.mutation(api.employees.createEmployee, { token, ...emp, employeeId: "N" + who, email: who + "@x.in" });
+    }
+    await expect(t.mutation(api.employees.createEmployee, { token: await login(ids.superAdmin), ...emp, department: "Bogus" as any })).rejects.toThrow();
+    await expect(t.mutation(api.employees.createEmployee, { token: await login(ids.superAdmin), ...emp, email: "BD@x.in" })).rejects.toThrow(/ALREADY_EXISTS/);
+  });
+
+  test("directory (phones) is for admins only", async () => {
+    const { t, ids, login } = await setup();
+    await expect(t.query(api.employees.listAll, { token: await login(ids.bd) })).rejects.toThrow(/FORBIDDEN/);
+    expect(await t.query(api.employees.listAll, { token: await login(ids.deptAdmin) })).toHaveLength(6);
+    expect(await t.query(api.employees.listAll, { token: await login(ids.superAdmin) })).toHaveLength(6);
+  });
+
+  test("nobody changes their own role / department / active flag; harmless self-edit works; role-less self-edit works", async () => {
+    const { t, ids, login } = await setup();
+    const token = await login(ids.superAdmin);
+    const me: any = await t.run((c) => c.db.get(ids.superAdmin));
+    for (const over of [{ role: "Viewer" }, { role: "Admin" }, { department: "BD" }, { isActive: false }]) {
+      await expect(t.mutation(api.employees.updateRole, { token, ...upd(me, ids.superAdmin, over) }), JSON.stringify(over)).rejects.toThrow(/own role/);
+    }
+    await t.mutation(api.employees.updateRole, { token, ...upd(me, ids.superAdmin, { phone: "555", designation: "Boss" }) });
+    expect((await t.run((c) => c.db.get(ids.superAdmin)))).toMatchObject({ phone: "555", role: "SuperAdmin", isActive: true });
+    const t2 = await login(ids.roleless);
+    const rl: any = await t.run((c) => c.db.get(ids.roleless));
+    await t.mutation(api.employees.updateRole, { token: t2, ...upd(rl, ids.roleless, { name: "Renamed" }) });
+    expect((await t.run((c) => c.db.get(ids.roleless)))!.name).toBe("Renamed");
+    await expect(t.mutation(api.employees.updateRole, { token: t2, ...upd(rl, ids.roleless, { role: "SuperAdmin" }) })).rejects.toThrow(/own role/);
+  });
+
+  test("one admin can still change another admin; email clash is refused", async () => {
+    const { t, ids, login } = await setup();
+    const token = await login(ids.superAdmin);
+    const d: any = await t.run((c) => c.db.get(ids.deptAdmin));
+    await t.mutation(api.employees.updateRole, { token, ...upd(d, ids.deptAdmin, { role: "Viewer", isActive: false }) });
+    expect(await t.run((c) => c.db.get(ids.deptAdmin))).toMatchObject({ role: "Viewer", isActive: false });
+    await expect(t.mutation(api.employees.updateRole, { token, ...upd(d, ids.deptAdmin, { email: "bd@x.in" }) })).rejects.toThrow(/ALREADY_EXISTS/);
+  });
+
+  test("task standards: dept admin only for own dept; others refused; delete store needs admin", async () => {
+    const { t, ids, login } = await setup();
+    const lStd = await t.run((c) => c.db.insert("task_standards", { department: "Legal", taskName: "L", offsetDays: 1 }));
+    const fStd = await t.run((c) => c.db.insert("task_standards", { department: "Finance", taskName: "F", offsetDays: 1 }));
+    const da = await login(ids.deptAdmin);
+    await t.mutation(api.employees.updateStandard, { token: da, standardId: lStd, offsetDays: 9 });
+    await expect(t.mutation(api.employees.updateStandard, { token: da, standardId: fStd, offsetDays: 9 })).rejects.toThrow(/FORBIDDEN/);
+    await expect(t.mutation(api.employees.updateStandard, { token: da, standardId: lStd, department: "Finance" })).rejects.toThrow(/FORBIDDEN/);
+    await expect(t.mutation(api.employees.deleteStandard, { token: await login(ids.bd), standardId: lStd })).rejects.toThrow(/FORBIDDEN/);
+    await t.mutation(api.employees.updateStandard, { token: await login(ids.superRoleOnly), standardId: fStd, offsetDays: 3 });
+    const storeId = await t.run((c) => c.db.insert("stores", { storeId: "D1", name: "S", locationDetails: { address: "a", city: "c", state: "s", pincode: "1" }, targetDoo: "", actualProjectedDoo: "", status: "PIPELINE", createdBy: ids.bd }));
+    await expect(t.mutation(api.stores.deleteStore, { token: await login(ids.bd), storeId })).rejects.toThrow(/FORBIDDEN/);
+    await t.mutation(api.stores.deleteStore, { token: await login(ids.deptAdmin), storeId });
+    expect(await t.run((c) => c.db.get(storeId))).toBeNull();
+  });
+
+  test("seed helper is internal, works with args, is idempotent", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.employees.seedDemoEmployee, { email: "First@x.in", name: "First" });
+    await t.mutation(internal.employees.seedDemoEmployee, { email: "first@x.in", name: "First" });
+    const all = await t.run((c) => c.db.query("employees").collect());
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ email: "first@x.in", role: "SuperAdmin", department: "Admin", phone: "" });
+    expect((await t.run((c) => c.db.query("task_standards").collect())).length).toBe(12);
+  });
+});
