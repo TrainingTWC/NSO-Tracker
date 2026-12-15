@@ -42,7 +42,7 @@ http.route({
       return json({ error: "Unauthorized" }, 401);
     }
 
-    let data: any;
+    let data: Record<string, unknown> | null;
     try {
       data = await request.json();
     } catch {
@@ -56,7 +56,7 @@ http.route({
       !isStr(data.email, 254) ||
       !data.email.includes("@") ||
       !isStr(data.phone, 30) ||
-      !WEBHOOK_DEPARTMENTS.includes(data.department) ||
+      !(WEBHOOK_DEPARTMENTS as readonly unknown[]).includes(data.department) ||
       (data.isActive !== undefined && typeof data.isActive !== "boolean")
     ) {
       return json({ error: "Invalid payload" }, 400);
@@ -69,7 +69,7 @@ http.route({
         email: data.email,
         phone: data.phone,
         department: data.department as WebhookDepartment,
-        isActive: data.isActive ?? true,
+        isActive: (data.isActive as boolean | undefined) ?? true,
       });
       return json({ success: true }, 200);
     } catch {

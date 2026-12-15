@@ -229,7 +229,7 @@ export const updateRole = mutation({
     // themselves out, or quietly promoting themselves.
     if (existing._id === adminUser._id) {
       if (
-        args.role !== existing.role ||
+        args.role !== (existing.role ?? "Viewer") || // UI shows a missing role as Viewer
         args.department !== existing.department ||
         args.isActive !== existing.isActive
       ) {
