@@ -12,7 +12,7 @@
 
 **Hardening on `security-hardening`:**
 - `upsertCachedEmployee` and `seedDemoEmployee` are internal-only (a public call could have created an admin account).
-- Webhook is closed unless `PRISM_SYNC_SECRET` is set, compares in constant time, validates its input, can't assign Admin.
+- Prism webhook deleted (404 on both new deployments).
 - Every store/task/history/metrics/employee query needs a valid login token. The open `employees.list` is gone.
 - Login: secure random codes stored hashed, 5 guesses per code, 60 s gap and 5 codes/hour, identical responses for every failure and unknown emails, code no longer logged.
 - One shared definition of admin; nobody edits their own role/department/active flag; employee directory admin-only; email clashes refused.
@@ -31,7 +31,6 @@
 5. Repo root clutter: `Prism 1.2 Pilot.*`, `Opening Walkthrough checklist (830.txt`, `1. Open in new tab.txt` are internal notes; remove before the repo goes on Third Wave's GitHub.
 
 **Housekeeping and small gaps**
-- Delete the Prism webhook (`convex/http.ts`) and its secret, per decision.
 - `getCurrentUser` doesn't return `role`, so role-based UI never matches the server.
 - `role_permissions` matrix isn't enforced anywhere (enforce it or delete it).
 - Login codes are plain SHA-256; HMAC with a server secret would be stronger.

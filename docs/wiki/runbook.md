@@ -20,7 +20,7 @@ npm run build && npx tsc -p convex --noEmit && npm audit
 
 ```bash
 npx convex env set RESEND_API_KEY <key>          # needed to email login codes
-npx convex env set PRISM_SYNC_SECRET <long-random>   # only if the webhook still exists; without it the webhook is closed
+# set each on BOTH deployments (dev robust-rooster-181 and prod scintillating-goshawk-841); add --prod for prod
 ```
 
 ## Seed the first admin on a new database
@@ -37,14 +37,14 @@ It also seeds the default task standards. Log in with that email, then add every
 
 1. Create the Convex project; run `npx convex dev` once so `.env.local` points to it.
 2. Set the env vars above on it; run the seed command.
-3. In `.github/workflows/deploy.yml` replace the two hardcoded `VITE_CONVEX_*` URLs (`rare-tapir-96`) with the new ones.
+3. In `.github/workflows/deploy.yml` replace the two hardcoded `VITE_CONVEX_*` URLs (`rare-tapir-96`) with `scintillating-goshawk-841` (still pending, needs owner OK).
 4. In `vite.config.ts` set `base` to the new repo name (`/<repo-name>/`).
 5. Move/push the repo only when the owner says so; enable GitHub Pages (source: GitHub Actions) in the new repo.
 6. Remove the internal note files from the repo root first (see status).
 
 ## Security tests
 
-The suite in `reference/convex-security.test.ts.txt` (23 tests: login-code limits, token-gated queries, webhook secret, admin and self-edit rules, seed) was run in a throwaway copy using the repo's documented harness. To use it in the repo:
+The suite in `reference/convex-security.test.ts.txt` (23 tests: login-code limits, token-gated queries, [webhook secret: those tests no longer apply, the webhook was removed], admin and self-edit rules, seed) was run in a throwaway copy using the repo's documented harness. To use it in the repo:
 
 ```bash
 npm i -D convex-test vitest @edge-runtime/vm
@@ -57,3 +57,13 @@ Note: `convex-test` calls any function directly, so it cannot prove a function i
 ## Tools installed on the owner's machine (2026-12-15)
 
 - gstack skills (from `github.com/garrytan/gstack`) in `~/.claude/skills/`: `/review`, `/qa`, `/careful` and others. It also added a destructive-command guard hook and a session timeline hook to `~/.claude/settings.json`, and Bun in `~/.local/bin`. Uninstall: `~/.claude/skills/gstack/bin/gstack-uninstall`.
+
+## New deployments (set up 2026-12-15)
+
+- Team `training-twc`, project `nso-tracker`. Prod `scintillating-goshawk-841`, dev `robust-rooster-181`. Same `security-hardening` backend on both, same data (1 employee, 8 stores, 96 tasks, 13 task standards, 2 history rows). Sessions were not copied.
+- The frontend and `deploy.yml` still point at the OLD `rare-tapir-96`. Moving them is a separate step.
+- CLI accounts: this folder is bound to saved account `twc-nso` (can see only `training-twc`). The older saved account `training-twc` is the login that owns `rare-tapir-96`. Switch with `npx convex account select <name> --force`.
+- Deploy dev: `npx convex dev --once`. Deploy prod: `npx convex deploy` (check with `--dry-run` first; target must read `scintillating-goshawk-841`).
+- Import gotcha: a zip from another deployment clashes with table numbers once the schema is pushed; on an empty deployment use `npx convex import --replace-all`.
+- Backups: Convex dashboard, deployment `scintillating-goshawk-841`, Settings, Backups (turn on periodic backup). Manual: `npx convex export --prod --include-file-storage --path <file>.zip`. Keep exports outside the repo (they hold employee data).
+- Login without Resend (dev testing only): run `auth:requestOtp`, then plant a known-hash row in `login_otps` via `convex import --table login_otps --replace`. Hash is sha256 of `email:code`.

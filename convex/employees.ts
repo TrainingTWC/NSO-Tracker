@@ -52,46 +52,6 @@ export function enforceDepartment(employee: Who, allowed: string[]) {
   }
 }
 
-// ─── Upsert Employee (webhook target) ───────────────────────────
-// Internal: only the signed webhook in http.ts can reach this (never the browser).
-// It never touches role, so it can't grant admin rights.
-export const upsertCachedEmployee = internalMutation({
-  args: {
-    employeeId: v.string(),
-    name: v.string(),
-    email: v.string(),
-    phone: v.string(),
-    department: departmentValues,
-    isActive: v.boolean(),
-  },
-  handler: async (ctx, args) => {
-    const existing = await ctx.db
-      .query("employees")
-      .withIndex("by_employeeId", (q) => q.eq("employeeId", args.employeeId))
-      .unique();
-
-    if (existing) {
-      await ctx.db.patch(existing._id, {
-        name: args.name,
-        email: args.email.toLowerCase().trim(),
-        phone: args.phone,
-        department: args.department,
-        isActive: args.isActive,
-      });
-      return existing._id;
-    } else {
-      return await ctx.db.insert("employees", {
-        employeeId: args.employeeId,
-        name: args.name,
-        email: args.email.toLowerCase().trim(),
-        phone: args.phone,
-        department: args.department,
-        isActive: args.isActive,
-      });
-    }
-  },
-});
-
 // ─── Seed first Super Admin (one-off setup helper) ──────────────
 // Internal: can't be called from the browser. Run it yourself from a trusted
 // terminal, e.g.:

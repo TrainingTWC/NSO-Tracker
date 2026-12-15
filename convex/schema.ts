@@ -59,7 +59,7 @@ export const bdPipelineValues = v.object({
 });
 
 export default defineSchema({
-  // ─── Employee Cache (synced from Prism) ───────────────────────
+  // ─── Employees (created by a Super Admin in the app) ───────────────────────
   employees: defineTable({
     employeeId: v.string(),
     name: v.string(),
