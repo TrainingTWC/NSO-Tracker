@@ -14,7 +14,7 @@
 - `upsertCachedEmployee` and `seedDemoEmployee` are internal-only (a public call could have created an admin account).
 - Prism webhook deleted (404 on both new deployments).
 - Every store/task/history/metrics/employee query needs a valid login token. The open `employees.list` is gone.
-- Login: secure random codes stored hashed, 5 guesses per code, 60 s gap and 5 codes/hour, identical responses for every failure and unknown emails, code no longer logged.
+- Login switched to Employee ID + email + password, invite-only, on branch only (not yet deployed to dev/prod, frontend not moved): scrypt, lockout, forced first-time change, admin invite/reset. 10 tests in `reference/convex-password-login.test.ts.txt`.
 - One shared definition of admin; nobody edits their own role/department/active flag; employee directory admin-only; email clashes refused.
 - `npm audit fix`: 0 vulnerabilities (was 22, 1 critical).
 - `ErrorBoundary`: if a session is replaced or expires mid-use, the user lands on login instead of a blank page (found by the gstack review).
@@ -27,13 +27,12 @@
 1. DPDP basics: privacy notice and consent, retention/deletion rule for leavers (people are only deactivated, never removed), limit who sees phone numbers, a short breach procedure.
 2. Uploads: `generateUploadUrl` doesn't check file type or size; docket download links (`getStore`) are long-lived once issued.
 3. Backups: turn on and test Convex backups; write down who can open the Convex dashboard.
-4. Move login to a proper provider (Clerk/Auth0) with cookie sessions, and a verified Resend sender domain (`onboarding@resend.dev` is Resend's test sender; it is believed to deliver only to the Resend account owner).
+4. Optional: a managed auth provider with cookie sessions. Session token is in localStorage today. No "forgot password" flow (admin resets).
 5. Repo root clutter: `Prism 1.2 Pilot.*`, `Opening Walkthrough checklist (830.txt`, `1. Open in new tab.txt` are internal notes; remove before the repo goes on Third Wave's GitHub.
 
 **Housekeeping and small gaps**
 - `getCurrentUser` doesn't return `role`, so role-based UI never matches the server.
 - `role_permissions` matrix isn't enforced anywhere (enforce it or delete it).
-- Login codes are plain SHA-256; HMAC with a server secret would be stronger.
 - Someone can burn a colleague's 5 codes/hour by requesting them; accepted trade-off. The screen still says "code sent" when a request is suppressed.
 - No automated tests in the repo yet (suite exists in `reference/`).
 - Pre-existing lint debt: about 80 `no-explicit-any` errors.

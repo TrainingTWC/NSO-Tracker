@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 
 interface User {
@@ -9,13 +9,13 @@ interface User {
   department: string;
   employeeId: string;
   role?: string;
+  mustChangePassword?: boolean;
 }
 
 interface AuthContextType {
   user: User | null | undefined; // undefined = loading
   token: string | null;
-  login: (email: string, code: string) => Promise<User>;
-  requestOtp: (email: string) => Promise<void>;
+  login: (employeeId: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   isAdmin: boolean;
   canAccessDepartment: (dept: string) => boolean;
@@ -35,8 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     token ? { token } : "skip"
   );
 
-  const requestOtpMut = useMutation(api.auth.requestOtp);
-  const verifyOtpMut = useMutation(api.auth.verifyOtp);
+  const loginAction = useAction(api.passwordAuth.login);
   const logoutMut = useMutation(api.auth.logout);
 
   // If session is invalid, clean up
@@ -47,18 +46,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [token, user]);
 
-  const requestOtp = async (email: string) => {
-    await requestOtpMut({ email });
-  };
-
-  const login = async (email: string, code: string): Promise<User> => {
-    const result = await verifyOtpMut({ email, code });
+  const login = async (employeeId: string, email: string, password: string): Promise<void> => {
+    const result = await loginAction({ employeeId, email, password });
     if (!result.success) {
-      throw new Error("Invalid or expired code. Please try again or request a new one.");
+      throw new Error(result.error);
     }
     localStorage.setItem(TOKEN_KEY, result.token);
     setToken(result.token);
-    return result.employee as User;
   };
 
   const logout = async () => {
@@ -86,7 +80,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         token,
         login,
-        requestOtp,
         logout,
         isAdmin,
         canAccessDepartment,

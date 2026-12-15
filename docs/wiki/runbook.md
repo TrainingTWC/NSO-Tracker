@@ -19,7 +19,7 @@ npm run build && npx tsc -p convex --noEmit && npm audit
 ## Server environment variables (set on the Convex deployment, not in git)
 
 ```bash
-npx convex env set RESEND_API_KEY <key>          # needed to email login codes
+# none are required now (login no longer sends email)
 # set each on BOTH deployments (dev robust-rooster-181 and prod scintillating-goshawk-841); add --prod for prod
 ```
 
@@ -31,7 +31,13 @@ There is no signup, so a new database has nobody who can log in. Create the firs
 npx convex run employees:seedDemoEmployee '{"email":"you@thirdwavecoffee.in","name":"Your Name"}'
 ```
 
-It also seeds the default task standards. Log in with that email, then add everyone else in **Editing → Users** (fill in phone numbers there).
+It also seeds the default task standards. Then give that admin a temporary password (printed in your terminal only, shown once):
+
+```bash
+npx convex run passwordAuth:issueTempPasswordCli '{"email":"you@thirdwavecoffee.in"}'   # add --prod for prod
+```
+
+Sign in with Employee ID `EMP001`, that email and the temp password, and choose your own password when asked. Then invite everyone else in **Editing → Users → Add User** (the app shows each person's one-time temp password; fill in phone numbers there).
 
 ## Move to the new Convex database and Third Wave's GitHub
 
@@ -44,7 +50,7 @@ It also seeds the default task standards. Log in with that email, then add every
 
 ## Security tests
 
-The suite in `reference/convex-security.test.ts.txt` (23 tests: login-code limits, token-gated queries, [webhook secret: those tests no longer apply, the webhook was removed], admin and self-edit rules, seed) was run in a throwaway copy using the repo's documented harness. To use it in the repo:
+`reference/convex-password-login.test.ts.txt` is the current login suite (10 tests, needs vitest `environment: "node"` because login runs on Node). The older suite below predates the password login: its login-code and webhook tests no longer apply, its token/admin tests still do. It was (23 tests: login-code limits, token-gated queries, [webhook secret: those tests no longer apply, the webhook was removed], admin and self-edit rules, seed) was run in a throwaway copy using the repo's documented harness. To use it in the repo:
 
 ```bash
 npm i -D convex-test vitest @edge-runtime/vm
@@ -66,4 +72,3 @@ Note: `convex-test` calls any function directly, so it cannot prove a function i
 - Deploy dev: `npx convex dev --once`. Deploy prod: `npx convex deploy` (check with `--dry-run` first; target must read `scintillating-goshawk-841`).
 - Import gotcha: a zip from another deployment clashes with table numbers once the schema is pushed; on an empty deployment use `npx convex import --replace-all`.
 - Backups: Convex dashboard, deployment `scintillating-goshawk-841`, Settings, Backups (turn on periodic backup). Manual: `npx convex export --prod --include-file-storage --path <file>.zip`. Keep exports outside the repo (they hold employee data).
-- Login without Resend (dev testing only): run `auth:requestOtp`, then plant a known-hash row in `login_otps` via `convex import --table login_otps --replace`. Hash is sha256 of `email:code`.

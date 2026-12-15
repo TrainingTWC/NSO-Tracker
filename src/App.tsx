@@ -14,10 +14,17 @@ import MapView from "./pages/MapView";
 import GanttChart from "./pages/GanttChart";
 import Analytics from "./pages/Analytics";
 import Editing from "./pages/Editing";
+import ChangePassword from "./pages/ChangePassword";
 
 const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
+function ProtectedRoute({
+  children,
+  allowForcedChange = false,
+}: {
+  children: React.ReactNode;
+  allowForcedChange?: boolean;
+}) {
   const { user, token } = useAuth();
 
   // Still loading
@@ -37,6 +44,11 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/login" replace />;
   }
 
+  // Temporary password: nothing else is reachable until it is replaced.
+  if (user?.mustChangePassword && !allowForcedChange) {
+    return <Navigate to="/change-password" replace />;
+  }
+
   return <>{children}</>;
 }
 
@@ -53,6 +65,15 @@ function AppRoutes() {
           ) : (
             <Login />
           )
+        }
+      />
+
+      <Route
+        path="/change-password"
+        element={
+          <ProtectedRoute allowForcedChange>
+            <ChangePassword />
+          </ProtectedRoute>
         }
       />
 

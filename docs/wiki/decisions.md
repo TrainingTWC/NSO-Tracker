@@ -17,5 +17,8 @@ Settled by the owner. Don't re-open without asking.
 - **Two admin tiers** (super admin vs admin) instead of the three inconsistent checks that existed. See [app.md](app.md).
 - **Nobody edits their own role, department or active flag**, so a lone admin can't lock themselves out or promote themselves.
 - **Employee directory is admin-only** because it holds phone numbers.
-- **Failures return, not throw,** in `verifyOtp` (transaction rollback would erase the attempt counter).
-- **Hash-only storage for login codes.** Plain SHA-256 of a 6-digit code is weak against a database leak; an HMAC with a server secret would be stronger (not done).
+- **Login is Employee ID + email + password, invite-only (2026-12-15, owner's request).** The OTP/email-code login and the Resend dependency were removed. All three fields must match one active employee.
+- **Invite = Super Admin creates the user, the app shows a one-time temporary password** to pass on privately. No email service is needed. The temp password forces a change at first sign-in, and the server blocks all data until it is changed. "Reset password" does the same and signs the person out everywhere.
+- **Passwords:** scrypt (N=65536) in a Node action, stored in a separate `credentials` table so a hash can't leak via employee queries. 5 wrong passwords lock the account for 15 minutes. Same error for every failure. A user can lock a colleague out for 15 minutes by guessing wrong; accepted.
+- **Failures return, not throw,** in `passwordAuth:login` (transaction rollback would erase the failed-attempt counter).
+- Open choice: no self-service "forgot password"; the Super Admin resets it.

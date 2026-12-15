@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, useAction } from "convex/react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useAuth } from "../lib/auth-context";
 import { formatStatus, getStatusBadgeClass } from "../lib/utils";
-import { Edit2, Shield, UserPlus, Save, Loader2, UserCheck, AlertTriangle, Trash2 } from "lucide-react";
+import { KeyRound, Edit2, Shield, UserPlus, Save, Loader2, UserCheck, AlertTriangle, Trash2 } from "lucide-react";
 
 type TabType = "STORES" | "USERS" | "MATRIX" | "STANDARDS";
 
@@ -247,6 +247,10 @@ function UsersTab({ token }: { token: string }) {
   const employees = useQuery(api.employees.listAll, { token });
   const updateRole = useMutation(api.employees.updateRole);
   const createEmployee = useMutation(api.employees.createEmployee);
+  const adminSetPassword = useAction(api.passwordAuth.adminSetPassword);
+  const { user: me } = useAuth();
+  // Shown once: the temporary password for a newly invited or reset user.
+  const [tempPw, setTempPw] = useState<{ name: string; employeeId: string; email: string; pw: string } | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isNew, setIsNew] = useState(false);
@@ -281,6 +285,27 @@ function UsersTab({ token }: { token: string }) {
       isActive: emp.isActive,
     });
     setMsg("");
+    setTempPw(null);
+  };
+
+  const issuePassword = async (targetId: string, label: { name: string; employeeId: string; email: string }) => {
+    const res = await adminSetPassword({ token, targetEmployeeId: targetId as Doc<"employees">["_id"] });
+    if (!res.success) throw new Error(res.error);
+    setTempPw({ ...label, pw: res.tempPassword });
+  };
+
+  const handleIssue = async () => {
+    if (!selectedId) return;
+    if (!window.confirm("Issue a new temporary password? This signs the person out everywhere and their old password stops working.")) return;
+    setLoading(true);
+    setMsg("");
+    try {
+      await issuePassword(selectedId, { name: form.name, employeeId: form.employeeId, email: form.email });
+    } catch (err: unknown) {
+      setMsg(`Error: ${err instanceof Error ? err.message : "Operation failed"}`);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const initNewUser = () => {
@@ -297,6 +322,7 @@ function UsersTab({ token }: { token: string }) {
       isActive: true,
     });
     setMsg("");
+    setTempPw(null);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -305,7 +331,7 @@ function UsersTab({ token }: { token: string }) {
     setMsg("");
     try {
       if (isNew) {
-        await createEmployee({
+        const newId = await createEmployee({
           token,
           employeeId: form.employeeId,
           name: form.name,
@@ -315,8 +341,10 @@ function UsersTab({ token }: { token: string }) {
           role: form.role as any,
           designation: form.designation,
         });
-        setMsg("Employee created successfully.");
+        await issuePassword(newId, { name: form.name, employeeId: form.employeeId.trim(), email: form.email.trim().toLowerCase() });
+        setMsg("Employee created and invited. Pass on the temporary password below.");
         setIsNew(false);
+        setSelectedId(newId);
       } else {
         await updateRole({
           token,
@@ -502,6 +530,40 @@ function UsersTab({ token }: { token: string }) {
                 </div>
               )}
             </div>
+
+            {tempPw && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-1">
+                <p className="text-xs font-bold text-amber-300">Temporary password (shown once)</p>
+                <p className="font-mono text-lg text-white select-all break-all">{tempPw.pw}</p>
+                <p className="text-[11px] text-gray-400">
+                  Send {tempPw.name} their Employee ID <span className="font-mono">{tempPw.employeeId}</span>, email{" "}
+                  <span className="font-mono">{tempPw.email}</span> and this password through a private channel. They must
+                  choose their own password at first sign-in. It can't be shown again; issue a new one if lost.
+                </p>
+                <button type="button" className="text-xs text-indigo-400" onClick={() => setTempPw(null)}>
+                  I've passed it on, hide
+                </button>
+              </div>
+            )}
+
+            {!isNew && selectedId && selectedId !== me?._id && (
+              <div className="flex items-center justify-between rounded-lg border border-white/5 p-3">
+                <div className="text-xs">
+                  <p className="text-gray-300 font-semibold">Password</p>
+                  <p className="text-gray-500">
+                    {(() => {
+                      const e = employees.find((x) => x._id === selectedId);
+                      if (!e?.hasPassword) return "Not invited: can't sign in";
+                      return e.mustChangePassword ? "Temporary password pending" : "Set by the user";
+                    })()}
+                  </p>
+                </div>
+                <button type="button" onClick={handleIssue} disabled={loading} className="btn-ghost text-xs flex items-center gap-1">
+                  <KeyRound className="w-3.5 h-3.5" />
+                  {employees.find((x) => x._id === selectedId)?.hasPassword ? "Reset password" : "Invite"}
+                </button>
+              </div>
+            )}
 
             {msg && (
               <p className={`text-xs font-semibold ${msg.startsWith("Error") ? "text-red-400" : "text-emerald-400"}`}>

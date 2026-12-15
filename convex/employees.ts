@@ -22,6 +22,13 @@ export async function getAuthenticatedUser(
     throw new ConvexError("ACCOUNT_DEACTIVATED");
   }
 
+  // A temporary password must be replaced before any data can be read.
+  const cred = await ctx.db
+    .query("credentials")
+    .withIndex("by_employeeId", (q) => q.eq("employeeId", employee._id))
+    .unique();
+  if (cred?.mustChange) throw new ConvexError("PASSWORD_CHANGE_REQUIRED");
+
   return employee;
 }
 
@@ -120,7 +127,17 @@ export const listAll = query({
     if (!isAdminUser(user)) {
       throw new ConvexError("FORBIDDEN: Requires Admin access.");
     }
-    return await ctx.db.query("employees").collect();
+    const all = await ctx.db.query("employees").collect();
+    return await Promise.all(
+      all.map(async (emp) => {
+        const cred = await ctx.db
+          .query("credentials")
+          .withIndex("by_employeeId", (q) => q.eq("employeeId", emp._id))
+          .unique();
+        // Only flags are returned, never the hash.
+        return { ...emp, hasPassword: !!cred, mustChangePassword: !!cred?.mustChange };
+      })
+    );
   },
 });
 
@@ -148,9 +165,16 @@ export const createEmployee = mutation({
     if (existing) {
       throw new ConvexError("EMPLOYEE_EMAIL_ALREADY_EXISTS");
     }
+    const idClean = args.employeeId.trim();
+    if (!idClean) throw new ConvexError("EMPLOYEE_ID_REQUIRED");
+    const idClash = await ctx.db
+      .query("employees")
+      .withIndex("by_employeeId", (q) => q.eq("employeeId", idClean))
+      .first();
+    if (idClash) throw new ConvexError("EMPLOYEE_ID_ALREADY_EXISTS");
 
     return await ctx.db.insert("employees", {
-      employeeId: args.employeeId,
+      employeeId: idClean,
       name: args.name,
       email: emailClean,
       phone: args.phone,

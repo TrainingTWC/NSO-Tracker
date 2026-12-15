@@ -91,21 +91,16 @@ export default defineSchema({
     description: v.optional(v.string()), // Rich notes / instructions for the milestone
   }).index("by_department", ["department"]),
 
-  // ─── Auth: OTP Codes ─────────────────────────────────────────
-  login_otps: defineTable({
-    email: v.string(),
-    code: v.string(), // SHA-256 hash of email:code — never the plain code
-    expiresAt: v.number(), // Date.now() + 5 min
-    createdAt: v.optional(v.number()),
-    attempts: v.optional(v.number()), // wrong guesses so far
-  }).index("by_email", ["email"]),
-
-  // ─── Auth: code-request rate limit (per known employee email) ──
-  login_throttle: defineTable({
-    email: v.string(),
-    windowStart: v.number(),
-    count: v.number(),
-  }).index("by_email", ["email"]),
+  // ─── Auth: password credentials (kept apart from employees so a hash can
+  // never leak through an employee query). No row = not invited = can't log in.
+  credentials: defineTable({
+    employeeId: v.id("employees"),
+    hash: v.string(), // scrypt$N$r$p$salt$hash
+    mustChange: v.boolean(), // temp password: must be replaced before using the app
+    failedCount: v.number(), // wrong passwords since last success / lockout
+    lockedUntil: v.optional(v.number()),
+    updatedAt: v.number(),
+  }).index("by_employeeId", ["employeeId"]),
 
   // ─── Auth: Sessions ──────────────────────────────────────────
   sessions: defineTable({

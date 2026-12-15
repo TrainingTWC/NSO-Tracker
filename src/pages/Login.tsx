@@ -1,41 +1,27 @@
 import { useState } from "react";
 import { useAuth } from "../lib/auth-context";
 import { useNavigate } from "react-router-dom";
-import { Mail, ArrowRight, Shield, Loader2 } from "lucide-react";
+import { Mail, BadgeCheck, Lock, ArrowRight, Shield, Loader2 } from "lucide-react";
 
 export default function Login() {
-  const { requestOtp, login } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
 
-  const [step, setStep] = useState<"email" | "otp">("email");
+  const [employeeId, setEmployeeId] = useState("");
   const [email, setEmail] = useState("");
-  const [otp, setOtp] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const handleRequestOtp = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setLoading(true);
     try {
-      await requestOtp(email);
-      setStep("otp");
-    } catch (err: any) {
-      setError(err?.data || err?.message || "Access denied. Contact your admin.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setLoading(true);
-    try {
-      await login(email, otp);
+      await login(employeeId, email, password);
       navigate("/dashboard");
-    } catch (err: any) {
-      setError(err?.data || err?.message || "Invalid or expired code.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Sign in failed. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -84,97 +70,86 @@ export default function Login() {
             NSO Tracker
           </h1>
           <p className="text-sm text-gray-500">
-            Prism Intelligence · New Store Operations
+            Third Wave Coffee · New Store Operations
           </p>
         </div>
 
         {/* Login Card */}
         <div className="glass-card-static p-8 animate-in animate-in-delay-1">
-          {step === "email" ? (
-            <form onSubmit={handleRequestOtp}>
+          <form onSubmit={handleLogin} className="space-y-5">
+            <div>
+              <label className="input-label">Employee ID</label>
+              <div className="relative">
+                <BadgeCheck className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
+                <input
+                  id="login-employee-id"
+                  type="text"
+                  className="input-field"
+                  style={{ paddingLeft: "2.75rem" }}
+                  placeholder="EMP001"
+                  autoComplete="username"
+                  value={employeeId}
+                  onChange={(e) => setEmployeeId(e.target.value)}
+                  required
+                  autoFocus
+                />
+              </div>
+            </div>
+            <div>
               <label className="input-label">Corporate Email</label>
-              <div className="relative mb-6">
+              <div className="relative">
                 <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
                 <input
                   id="login-email"
                   type="email"
                   className="input-field"
                   style={{ paddingLeft: "2.75rem" }}
-                  placeholder="you@prismintelligence.in"
+                  placeholder="you@thirdwavecoffee.in"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  autoFocus
                 />
               </div>
-              <button
-                id="login-submit"
-                type="submit"
-                className="btn-primary w-full"
-                disabled={loading || !email}
-              >
-                {loading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <>
-                    Continue
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleVerifyOtp}>
-              <p className="text-sm text-gray-400 mb-5">
-                A 6-digit code was sent to{" "}
-                <span className="text-white font-medium">{email}</span>
-              </p>
-              <label className="input-label">Verification Code</label>
-              <input
-                id="login-otp"
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                className="input-field text-center text-2xl tracking-[0.5em] mb-6"
-                style={{ fontFamily: "var(--font-mono)" }}
-                placeholder="● ● ● ● ● ●"
-                value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                autoFocus
-              />
-              <button
-                id="login-verify"
-                type="submit"
-                className="btn-primary w-full mb-3"
-                disabled={loading || otp.length !== 6}
-              >
-                {loading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  "Verify & Sign In"
-                )}
-              </button>
-              <button
-                type="button"
-                className="btn-ghost w-full text-sm"
-                onClick={() => {
-                  setStep("email");
-                  setOtp("");
-                  setError("");
-                }}
-              >
-                Use a different email
-              </button>
-            </form>
-          )}
+            </div>
+            <div>
+              <label className="input-label">Password</label>
+              <div className="relative">
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
+                <input
+                  id="login-password"
+                  type="password"
+                  className="input-field"
+                  style={{ paddingLeft: "2.75rem" }}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+            <button
+              id="login-submit"
+              type="submit"
+              className="btn-primary w-full"
+              disabled={loading || !employeeId || !email || !password}
+            >
+              {loading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <>
+                  Sign In
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          </form>
 
-          {error && (
-            <p className="mt-4 text-sm text-red-400 text-center">{error}</p>
-          )}
+          {error && <p className="mt-4 text-sm text-red-400 text-center">{error}</p>}
         </div>
 
         <p className="text-center text-xs text-gray-600 mt-6 animate-in animate-in-delay-2">
-          Only authorized Prism employees can access this system.
+          Access is by invitation only. Ask your administrator for an account.
         </p>
       </div>
     </div>

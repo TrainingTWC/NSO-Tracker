@@ -6,6 +6,7 @@ import { getCurrentIST, formatDepartment } from "../lib/utils";
 import {
   LayoutDashboard,
   LogOut,
+  KeyRound,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -100,7 +101,7 @@ export default function Layout() {
                 NSO Tracker
               </p>
               <p className="text-[10px] text-gray-600 uppercase tracking-widest">
-                Prism Intelligence
+                Third Wave Coffee
               </p>
             </div>
           )}
@@ -209,6 +210,13 @@ export default function Layout() {
                   </div>
                 </div>
 
+                <button
+                  onClick={() => navigate("/change-password")}
+                  className="p-2 text-gray-600 hover:text-indigo-400 transition-colors"
+                  title="Change password"
+                >
+                  <KeyRound className="w-4 h-4" />
+                </button>
                 <button
                   id="logout-btn"
                   onClick={handleLogout}

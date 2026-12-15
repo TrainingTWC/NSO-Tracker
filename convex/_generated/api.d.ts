@@ -9,8 +9,9 @@
  */
 
 import type * as auth from "../auth.js";
+import type * as credentials from "../credentials.js";
 import type * as employees from "../employees.js";
-import type * as security from "../security.js";
+import type * as passwordAuth from "../passwordAuth.js";
 import type * as stores from "../stores.js";
 import type * as tasks from "../tasks.js";
 
@@ -22,8 +23,9 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
+  credentials: typeof credentials;
   employees: typeof employees;
-  security: typeof security;
+  passwordAuth: typeof passwordAuth;
   stores: typeof stores;
   tasks: typeof tasks;
 }>;
