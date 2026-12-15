@@ -1,5 +1,6 @@
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { useAuth } from "../lib/auth-context";
 import { AlertTriangle, Activity, Award, Clock } from "lucide-react";
 import { getStatusBucket, STATUS_BUCKET_LABELS, STATUS_BUCKET_COLORS, type StatusBucket } from "../lib/utils";
 
@@ -7,7 +8,8 @@ const BUCKET_ORDER: StatusBucket[] = ["PIPELINE", "ACTIVE", "HANDOVER_READY", "O
 const DONUT_CIRCUMFERENCE = 251.2; // 2 * PI * r(40)
 
 export default function Analytics() {
-  const stores = useQuery(api.stores.listStores);
+  const { token } = useAuth();
+  const stores = useQuery(api.stores.listStores, token ? { token } : "skip");
 
   if (stores === undefined) {
     return (
@@ -185,7 +187,8 @@ export default function Analytics() {
 }
 
 function DepartmentSnagMetrics() {
-  const metrics = useQuery(api.tasks.getDepartmentMetrics);
+  const { token } = useAuth();
+  const metrics = useQuery(api.tasks.getDepartmentMetrics, token ? { token } : "skip");
 
   if (metrics === undefined) {
     return <div className="text-xs text-gray-500 py-12 text-center">Loading department metrics...</div>;

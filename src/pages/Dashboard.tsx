@@ -1,5 +1,6 @@
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { useAuth } from "../lib/auth-context";
 import { formatIST, formatStatus, getStatusBadgeClass, getStatusBucket } from "../lib/utils";
 import { useNavigate } from "react-router-dom";
 import {
@@ -11,7 +12,8 @@ import {
 } from "lucide-react";
 
 export default function Dashboard() {
-  const stores = useQuery(api.stores.listStores);
+  const { token } = useAuth();
+  const stores = useQuery(api.stores.listStores, token ? { token } : "skip");
   const navigate = useNavigate();
 
   if (stores === undefined) {

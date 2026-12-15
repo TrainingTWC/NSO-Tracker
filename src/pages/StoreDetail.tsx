@@ -28,17 +28,17 @@ import SnagLedger from "../components/SnagLedger";
 export default function StoreDetail() {
   const { storeId } = useParams<{ storeId: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [activeTab, setActiveTab] = useState("overview");
   const canEditSite = user?.department === "Admin" || user?.department === "BD";
 
   const store = useQuery(
     api.stores.getStore,
-    storeId ? { storeId: storeId as Id<"stores"> } : "skip"
+    storeId && token ? { token, storeId: storeId as Id<"stores"> } : "skip"
   );
   const storeTasks = useQuery(
     api.tasks.getStoreTasks,
-    storeId ? { storeId: storeId as Id<"stores"> } : "skip"
+    storeId && token ? { token, storeId: storeId as Id<"stores"> } : "skip"
   );
 
 

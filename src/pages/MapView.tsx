@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { useAuth } from "../lib/auth-context";
 import { formatStatus, getStatusBadgeClass, STATUS_BUCKET_LABELS, STATUS_BUCKET_COLORS } from "../lib/utils";
 import { useNavigate } from "react-router-dom";
 import { Search, MapPin, ExternalLink, AlertTriangle } from "lucide-react";
@@ -36,7 +37,8 @@ const CITY_COORDINATES: Record<string, { x: number; y: number }> = {
 };
 
 export default function MapView() {
-  const stores = useQuery(api.stores.listStores);
+  const { token } = useAuth();
+  const stores = useQuery(api.stores.listStores, token ? { token } : "skip");
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(null);

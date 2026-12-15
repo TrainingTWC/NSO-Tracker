@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
 import { useAuth } from "../lib/auth-context";
 import { formatStatus, getStatusBadgeClass } from "../lib/utils";
 import { Edit2, Shield, UserPlus, Save, Loader2, UserCheck, AlertTriangle, Trash2 } from "lucide-react";
@@ -126,7 +127,7 @@ export default function Editing() {
 function StoresTab({ token }: { token: string }) {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const stores = useQuery(api.stores.listStores);
+  const stores = useQuery(api.stores.listStores, { token });
   const deleteStore = useMutation(api.stores.deleteStore);
 
   const isAdmin = user?.department === "Admin" || user?.role === "SuperAdmin" || user?.role === "Admin";
@@ -310,7 +311,7 @@ function UsersTab({ token }: { token: string }) {
           name: form.name,
           email: form.email,
           phone: form.phone,
-          department: form.department,
+          department: form.department as Doc<"employees">["department"],
           role: form.role as any,
           designation: form.designation,
         });
@@ -323,7 +324,7 @@ function UsersTab({ token }: { token: string }) {
           name: form.name,
           email: form.email,
           phone: form.phone,
-          department: form.department,
+          department: form.department as Doc<"employees">["department"],
           role: form.role as any,
           designation: form.designation,
           isActive: form.isActive,

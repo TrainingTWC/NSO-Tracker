@@ -1,5 +1,6 @@
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { useAuth } from "../lib/auth-context";
 import { formatIST, formatDepartment, daysDiff } from "../lib/utils";
 import type { Id } from "../../convex/_generated/dataModel";
 import {
@@ -12,7 +13,8 @@ interface Props {
 }
 
 export default function SnagLedger({ storeId }: Props) {
-  const history = useQuery(api.tasks.getStoreHistory, { storeId });
+  const { token } = useAuth();
+  const history = useQuery(api.tasks.getStoreHistory, token ? { token, storeId } : "skip");
 
   if (history === undefined) {
     return (

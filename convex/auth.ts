@@ -1,43 +1,69 @@
 import { mutation, query, internalAction } from "./_generated/server";
-import { v, ConvexError } from "convex/values";
+import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { Resend } from "resend";
+import { safeEqual, secureSixDigitCode, sha256Hex } from "./security";
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5; // wrong guesses allowed per issued code
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000; // min gap between emails
+const OTP_MAX_REQUESTS_PER_HOUR = 5; // per employee email
+const HOUR_MS = 60 * 60 * 1000;
+
 // ─── Request OTP ────────────────────────────────────────────────
+// Always answers { success: true }, whether or not the email belongs to an
+// active employee and whether or not a code was actually sent, so the
+// response can't be used to discover who works here.
 export const requestOtp = mutation({
   args: { email: v.string() },
   handler: async (ctx, args) => {
     const email = args.email.toLowerCase().trim();
+    if (!email || email.length > 254) return { success: true };
 
-    // Validate employee exists and is active
     const employee = await ctx.db
       .query("employees")
       .withIndex("by_email", (q) => q.eq("email", email))
       .unique();
+    if (!employee || !employee.isActive) return { success: true };
 
-    if (!employee || !employee.isActive) {
-      throw new ConvexError("ACCESS_DENIED: Employee not found or inactive.");
-    }
+    const now = Date.now();
 
-    // Generate 6-digit OTP
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes
-
-    // Remove any existing OTPs for this email
+    // Cooldown: ignore a new request if a code was issued a moment ago
     const existing = await ctx.db
       .query("login_otps")
       .withIndex("by_email", (q) => q.eq("email", email))
       .collect();
+    if (existing.some((o) => o.createdAt && now - o.createdAt < OTP_RESEND_COOLDOWN_MS)) {
+      return { success: true };
+    }
+
+    // Hourly cap per email
+    const throttle = await ctx.db
+      .query("login_throttle")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .unique();
+    if (throttle && now - throttle.windowStart < HOUR_MS) {
+      if (throttle.count >= OTP_MAX_REQUESTS_PER_HOUR) return { success: true };
+      await ctx.db.patch(throttle._id, { count: throttle.count + 1 });
+    } else if (throttle) {
+      await ctx.db.patch(throttle._id, { windowStart: now, count: 1 });
+    } else {
+      await ctx.db.insert("login_throttle", { email, windowStart: now, count: 1 });
+    }
+
+    const code = secureSixDigitCode();
     for (const otp of existing) {
       await ctx.db.delete(otp._id);
     }
 
-    // Store new OTP
-    await ctx.db.insert("login_otps", { email, code, expiresAt });
+    // Only a hash of the code is stored; the plain code goes to the email only.
+    await ctx.db.insert("login_otps", {
+      email,
+      code: await sha256Hex(`${email}:${code}`),
+      expiresAt: now + OTP_TTL_MS,
+      createdAt: now,
+      attempts: 0,
+    });
 
-    // Log to console for debugging
-    console.log(`[DEV OTP] Code for ${email}: ${code}`);
-    
-    // Schedule the Resend action in the background
     await ctx.scheduler.runAfter(0, internal.auth.sendOtpEmail, { email, code });
 
     return { success: true };
@@ -45,6 +71,10 @@ export const requestOtp = mutation({
 });
 
 // ─── Verify OTP & Create Session ────────────────────────────────
+// Failures are returned (not thrown) so the attempt counter is saved —
+// a thrown error would roll the counter back. Every failure looks the same.
+const LOGIN_FAILED = { success: false as const, error: "INVALID_OR_EXPIRED_CODE" };
+
 export const verifyOtp = mutation({
   args: { email: v.string(), code: v.string() },
   handler: async (ctx, args) => {
@@ -53,40 +83,38 @@ export const verifyOtp = mutation({
     const otpRecord = await ctx.db
       .query("login_otps")
       .withIndex("by_email", (q) => q.eq("email", email))
-      .unique();
+      .first();
+    if (!otpRecord) return LOGIN_FAILED;
 
-    if (!otpRecord) {
-      throw new ConvexError("OTP_NOT_FOUND: No OTP issued for this email.");
-    }
-
-    if (Date.now() > otpRecord.expiresAt) {
+    const attempts = otpRecord.attempts ?? 0;
+    if (Date.now() > otpRecord.expiresAt || attempts >= OTP_MAX_ATTEMPTS) {
       await ctx.db.delete(otpRecord._id);
-      throw new ConvexError("OTP_EXPIRED: Please request a new code.");
+      return LOGIN_FAILED;
     }
 
-    if (otpRecord.code !== args.code) {
-      throw new ConvexError("OTP_INVALID: Incorrect code.");
+    const supplied = await sha256Hex(`${email}:${args.code.trim()}`);
+    if (!(await safeEqual(supplied, otpRecord.code))) {
+      if (attempts + 1 >= OTP_MAX_ATTEMPTS) {
+        await ctx.db.delete(otpRecord._id); // out of guesses: code is dead
+      } else {
+        await ctx.db.patch(otpRecord._id, { attempts: attempts + 1 });
+      }
+      return LOGIN_FAILED;
     }
 
-    // OTP valid — clean up
+    // OTP valid — single use
     await ctx.db.delete(otpRecord._id);
 
-    // Find employee
     const employee = await ctx.db
       .query("employees")
       .withIndex("by_email", (q) => q.eq("email", email))
       .unique();
+    if (!employee || !employee.isActive) return LOGIN_FAILED;
 
-    if (!employee || !employee.isActive) {
-      throw new ConvexError("ACCESS_DENIED");
-    }
-
-    // Generate session token
-    const token =
-      crypto.randomUUID() + "-" + crypto.randomUUID();
+    const token = crypto.randomUUID() + "-" + crypto.randomUUID();
     const expiresAt = Date.now() + 24 * 60 * 60 * 1000; // 24 hours
 
-    // Remove old sessions for this employee
+    // One active session per employee
     const oldSessions = await ctx.db
       .query("sessions")
       .withIndex("by_employeeId", (q) => q.eq("employeeId", employee._id))
@@ -102,6 +130,7 @@ export const verifyOtp = mutation({
     });
 
     return {
+      success: true as const,
       token,
       employee: {
         _id: employee._id,

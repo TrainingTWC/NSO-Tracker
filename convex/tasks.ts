@@ -85,8 +85,9 @@ export const toggleTaskComplete = mutation({
 
 // ─── Get Store Tasks (grouped by department) ────────────────────
 export const getStoreTasks = query({
-  args: { storeId: v.id("stores") },
+  args: { token: v.string(), storeId: v.id("stores") },
   handler: async (ctx, args) => {
+    await getAuthenticatedUser(ctx, args.token);
     const tasks = await ctx.db
       .query("tasks")
       .withIndex("by_storeId", (q) => q.eq("storeId", args.storeId))
@@ -98,8 +99,9 @@ export const getStoreTasks = query({
 
 // ─── Get Timeline History for a Task ────────────────────────────
 export const getTaskHistory = query({
-  args: { taskId: v.id("tasks") },
+  args: { token: v.string(), taskId: v.id("tasks") },
   handler: async (ctx, args) => {
+    await getAuthenticatedUser(ctx, args.token);
     const history = await ctx.db
       .query("timeline_history")
       .withIndex("by_taskId", (q) => q.eq("taskId", args.taskId))
@@ -123,8 +125,9 @@ export const getTaskHistory = query({
 
 // ─── Get All Timeline History for a Store ───────────────────────
 export const getStoreHistory = query({
-  args: { storeId: v.id("stores") },
+  args: { token: v.string(), storeId: v.id("stores") },
   handler: async (ctx, args) => {
+    await getAuthenticatedUser(ctx, args.token);
     const history = await ctx.db
       .query("timeline_history")
       .withIndex("by_storeId", (q) => q.eq("storeId", args.storeId))
@@ -216,8 +219,9 @@ async function autoUpdateStoreStatus(ctx: any, storeId: any) {
 
 // ─── Get Departmental Performance Metrics ─────────────────────────
 export const getDepartmentMetrics = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    await getAuthenticatedUser(ctx, args.token);
     const tasks = await ctx.db.query("tasks").collect();
 
     const depts = [

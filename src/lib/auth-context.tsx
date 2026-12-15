@@ -53,17 +53,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (email: string, code: string): Promise<User> => {
     const result = await verifyOtpMut({ email, code });
+    if (!result.success) {
+      throw new Error("Invalid or expired code. Please try again or request a new one.");
+    }
     localStorage.setItem(TOKEN_KEY, result.token);
     setToken(result.token);
     return result.employee as User;
   };
 
   const logout = async () => {
-    if (token) {
-      await logoutMut({ token });
-    }
+    // Drop the token locally first so no live query keeps using a session
+    // that is about to be deleted on the server.
+    const old = token;
     localStorage.removeItem(TOKEN_KEY);
     setToken(null);
+    if (old) {
+      await logoutMut({ token: old });
+    }
   };
 
   const isAdmin = user?.department === "Admin";

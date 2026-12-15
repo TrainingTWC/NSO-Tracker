@@ -24,9 +24,9 @@ const STATUS_FILTERS = [
 ];
 
 export default function Stores() {
-  const stores = useQuery(api.stores.listStores);
+  const { user, token } = useAuth();
+  const stores = useQuery(api.stores.listStores, token ? { token } : "skip");
   const navigate = useNavigate();
-  const { user } = useAuth();
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");

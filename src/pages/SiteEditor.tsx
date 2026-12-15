@@ -160,7 +160,7 @@ export default function SiteEditor() {
 
   const store = useQuery(
     api.stores.getStore,
-    isEdit ? { storeId: storeId as Id<"stores"> } : "skip"
+    isEdit && token ? { token, storeId: storeId as Id<"stores"> } : "skip"
   );
 
   const createSite = useMutation(api.stores.createSite);

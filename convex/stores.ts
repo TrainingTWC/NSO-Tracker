@@ -1,6 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
-import { getAuthenticatedUser, enforceDepartment } from "./employees";
+import { getAuthenticatedUser, enforceDepartment, isAdminUser } from "./employees";
 import { bdPipelineValues } from "./schema";
 
 // ─── Statutory Task Templates ───────────────────────────────────
@@ -242,8 +242,9 @@ export const markDropped = mutation({
 
 // ─── Get Single Store ───────────────────────────────────────────
 export const getStore = query({
-  args: { storeId: v.id("stores") },
+  args: { token: v.string(), storeId: v.id("stores") },
   handler: async (ctx, args) => {
+    await getAuthenticatedUser(ctx, args.token);
     const store = await ctx.db.get(args.storeId);
     if (!store) return null;
 
@@ -282,8 +283,9 @@ export const getStore = query({
 
 // ─── List All Stores ────────────────────────────────────────────
 export const listStores = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    await getAuthenticatedUser(ctx, args.token);
     const stores = await ctx.db.query("stores").collect();
 
     const results = await Promise.all(
@@ -331,8 +333,9 @@ export const listStores = query({
 
 // ─── List All Stores With Tasks (bulk grid editor) ──────────────
 export const listStoresWithTasks = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    await getAuthenticatedUser(ctx, args.token);
     const stores = await ctx.db.query("stores").collect();
     return await Promise.all(
       stores.map(async (store) => {
@@ -430,11 +433,7 @@ export const deleteStore = mutation({
   },
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx, args.token);
-    const isAdmin =
-      user.department === "Admin" ||
-      user.role === "SuperAdmin" ||
-      user.role === "Admin";
-    if (!isAdmin) {
+    if (!isAdminUser(user)) {
       throw new ConvexError("FORBIDDEN: Only Admins can delete a store.");
     }
 

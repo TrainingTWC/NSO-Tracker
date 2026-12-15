@@ -144,7 +144,7 @@ export default function BulkSiteEditor() {
   const navigate = useNavigate();
   const { token, user } = useAuth();
 
-  const stores = useQuery(api.stores.listStoresWithTasks);
+  const stores = useQuery(api.stores.listStoresWithTasks, token ? { token } : "skip");
   const updateStore = useMutation(api.stores.updateStore);
   const deleteStore = useMutation(api.stores.deleteStore);
   const updateTaskTimeline = useMutation(api.tasks.updateTaskTimeline);

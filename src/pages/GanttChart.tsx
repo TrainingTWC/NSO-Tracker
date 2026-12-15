@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import { useAuth } from "../lib/auth-context";
 import { formatStatus } from "../lib/utils";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown, ChevronRight, AlertCircle, Clock } from "lucide-react";
 
 export default function GanttChart() {
-  const stores = useQuery(api.stores.listStores);
+  const { token } = useAuth();
+  const stores = useQuery(api.stores.listStores, token ? { token } : "skip");
   const navigate = useNavigate();
   const [expandedStores, setExpandedStores] = useState<Record<string, boolean>>({});
   // Wait! api.tasks.getStoreTasks requires storeId. If we don't have storeId, we can't query all at once.
@@ -184,7 +186,11 @@ interface TasksProps {
 }
 
 function StoreGanttTasks({ storeId, creationDate, getPercentagePosition }: TasksProps) {
-  const tasks = useQuery(api.tasks.getStoreTasks, { storeId: storeId as any });
+  const { token } = useAuth();
+  const tasks = useQuery(
+    api.tasks.getStoreTasks,
+    token ? { token, storeId: storeId as any } : "skip"
+  );
 
   if (tasks === undefined) {
     return (

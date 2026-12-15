@@ -94,8 +94,17 @@ export default defineSchema({
   // ─── Auth: OTP Codes ─────────────────────────────────────────
   login_otps: defineTable({
     email: v.string(),
-    code: v.string(),
+    code: v.string(), // SHA-256 hash of email:code — never the plain code
     expiresAt: v.number(), // Date.now() + 5 min
+    createdAt: v.optional(v.number()),
+    attempts: v.optional(v.number()), // wrong guesses so far
+  }).index("by_email", ["email"]),
+
+  // ─── Auth: code-request rate limit (per known employee email) ──
+  login_throttle: defineTable({
+    email: v.string(),
+    windowStart: v.number(),
+    count: v.number(),
   }).index("by_email", ["email"]),
 
   // ─── Auth: Sessions ──────────────────────────────────────────

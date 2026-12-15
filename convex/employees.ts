@@ -1,6 +1,7 @@
-import { mutation, query } from "./_generated/server";
+import { mutation, query, internalMutation } from "./_generated/server";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
+import { departmentValues } from "./schema";
 
 // ─── RBAC Helper ────────────────────────────────────────────────
 export async function getAuthenticatedUser(
@@ -24,12 +25,26 @@ export async function getAuthenticatedUser(
   return employee;
 }
 
-export function enforceDepartment(
-  employee: { department: string; role?: string },
-  allowed: string[]
-) {
-  if (employee.department === "Admin") return; // Admin bypass
-  if (employee.role === "SuperAdmin" || employee.role === "Admin") return; // Role bypass
+type Who = { department: string; role?: string };
+
+// Two admin tiers, used everywhere so the rules can't drift apart:
+//  • Super admin  = department "Admin" or role "SuperAdmin". Manages people
+//    and the permissions matrix, and can edit every task standard.
+//  • Admin        = a super admin, or role "Admin". Can edit/delete stores and
+//    see the employee directory. Role "Admin" may only edit task standards
+//    for their own department.
+export function isSuperAdmin(e: Who): boolean {
+  return e.department === "Admin" || e.role === "SuperAdmin";
+}
+export function isAdminUser(e: Who): boolean {
+  return isSuperAdmin(e) || e.role === "Admin";
+}
+export function requireSuperAdmin(e: Who) {
+  if (!isSuperAdmin(e)) throw new ConvexError("FORBIDDEN: Requires Admin access.");
+}
+
+export function enforceDepartment(employee: Who, allowed: string[]) {
+  if (isAdminUser(employee)) return; // Admin bypass
   if (!allowed.includes(employee.department)) {
     throw new ConvexError(
       `FORBIDDEN: Requires ${allowed.join(" or ")} access.`
@@ -38,13 +53,15 @@ export function enforceDepartment(
 }
 
 // ─── Upsert Employee (webhook target) ───────────────────────────
-export const upsertCachedEmployee = mutation({
+// Internal: only the signed webhook in http.ts can reach this (never the browser).
+// It never touches role, so it can't grant admin rights.
+export const upsertCachedEmployee = internalMutation({
   args: {
     employeeId: v.string(),
     name: v.string(),
     email: v.string(),
     phone: v.string(),
-    department: v.string(),
+    department: departmentValues,
     isActive: v.boolean(),
   },
   handler: async (ctx, args) => {
@@ -58,7 +75,7 @@ export const upsertCachedEmployee = mutation({
         name: args.name,
         email: args.email.toLowerCase().trim(),
         phone: args.phone,
-        department: args.department as any,
+        department: args.department,
         isActive: args.isActive,
       });
       return existing._id;
@@ -68,31 +85,24 @@ export const upsertCachedEmployee = mutation({
         name: args.name,
         email: args.email.toLowerCase().trim(),
         phone: args.phone,
-        department: args.department as any,
+        department: args.department,
         isActive: args.isActive,
       });
     }
   },
 });
 
-// ─── List Active Employees ──────────────────────────────────────
-export const list = query({
-  args: {},
-  handler: async (ctx) => {
-    return await ctx.db
-      .query("employees")
-      .filter((q) => q.eq(q.field("isActive"), true))
-      .collect();
-  },
-});
-
-// ─── Seed Demo Employee (dev helper) ────────────────────────────
-export const seedDemoEmployee = mutation({
-  args: {},
-  handler: async (ctx) => {
+// ─── Seed first Super Admin (one-off setup helper) ──────────────
+// Internal: can't be called from the browser. Run it yourself from a trusted
+// terminal, e.g.:
+//   npx convex run employees:seedDemoEmployee '{"email":"you@thirdwavecoffee.in","name":"Your Name"}'
+export const seedDemoEmployee = internalMutation({
+  args: { email: v.string(), name: v.string() },
+  handler: async (ctx, args) => {
+    const email = args.email.toLowerCase().trim();
     const existing = await ctx.db
       .query("employees")
-      .withIndex("by_email", (q) => q.eq("email", "amritanshu@thirdwavecoffee.in"))
+      .withIndex("by_email", (q) => q.eq("email", email))
       .unique();
 
     // Seed task standards if empty
@@ -131,9 +141,9 @@ export const seedDemoEmployee = mutation({
 
     return await ctx.db.insert("employees", {
       employeeId: "EMP001",
-      name: "Amritanshu",
-      email: "amritanshu@thirdwavecoffee.in",
-      phone: "+919999999999",
+      name: args.name,
+      email,
+      phone: "", // fill in later from the Users tab
       department: "Admin",
       role: "SuperAdmin",
       designation: "Super Admin",
@@ -142,11 +152,14 @@ export const seedDemoEmployee = mutation({
   },
 });
 
-// ─── List All Employees (Admin only) ────────────────────────────
+// ─── List All Employees (Admin only: contains phone numbers) ────────────────────────────
 export const listAll = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
-    await getAuthenticatedUser(ctx, args.token); // Any authenticated user can view the employee directory
+    const user = await getAuthenticatedUser(ctx, args.token);
+    if (!isAdminUser(user)) {
+      throw new ConvexError("FORBIDDEN: Requires Admin access.");
+    }
     return await ctx.db.query("employees").collect();
   },
 });
@@ -159,15 +172,13 @@ export const createEmployee = mutation({
     name: v.string(),
     email: v.string(),
     phone: v.string(),
-    department: v.string(),
+    department: departmentValues,
     role: v.union(v.literal("SuperAdmin"), v.literal("Admin"), v.literal("Creator"), v.literal("Editor"), v.literal("Viewer")),
     designation: v.string(),
   },
   handler: async (ctx, args) => {
     const adminUser = await getAuthenticatedUser(ctx, args.token);
-    if (adminUser.department !== "Admin") {
-      throw new ConvexError("FORBIDDEN: Requires Admin access.");
-    }
+    requireSuperAdmin(adminUser);
 
     const emailClean = args.email.toLowerCase().trim();
     const existing = await ctx.db
@@ -183,7 +194,7 @@ export const createEmployee = mutation({
       name: args.name,
       email: emailClean,
       phone: args.phone,
-      department: args.department as any,
+      department: args.department,
       role: args.role,
       designation: args.designation,
       isActive: true,
@@ -199,27 +210,50 @@ export const updateRole = mutation({
     name: v.string(),
     email: v.string(),
     phone: v.string(),
-    department: v.string(),
+    department: departmentValues,
     role: v.union(v.literal("SuperAdmin"), v.literal("Admin"), v.literal("Creator"), v.literal("Editor"), v.literal("Viewer")),
     designation: v.string(),
     isActive: v.boolean(),
   },
   handler: async (ctx, args) => {
     const adminUser = await getAuthenticatedUser(ctx, args.token);
-    if (adminUser.department !== "Admin") {
-      throw new ConvexError("FORBIDDEN: Requires Admin access.");
-    }
+    requireSuperAdmin(adminUser);
 
     const existing = await ctx.db.get(args.targetEmployeeId);
     if (!existing) {
       throw new ConvexError("EMPLOYEE_NOT_FOUND");
     }
 
+    // Nobody can change their own access (role, department, active flag).
+    // Another super admin has to do it. This also stops an admin locking
+    // themselves out, or quietly promoting themselves.
+    if (existing._id === adminUser._id) {
+      if (
+        args.role !== existing.role ||
+        args.department !== existing.department ||
+        args.isActive !== existing.isActive
+      ) {
+        throw new ConvexError(
+          "FORBIDDEN: You can't change your own role, department or active status."
+        );
+      }
+    }
+
+    // An email change must not collide with another employee's login
+    const emailClean = args.email.toLowerCase().trim();
+    if (emailClean !== existing.email) {
+      const clash = await ctx.db
+        .query("employees")
+        .withIndex("by_email", (q) => q.eq("email", emailClean))
+        .first();
+      if (clash) throw new ConvexError("EMPLOYEE_EMAIL_ALREADY_EXISTS");
+    }
+
     await ctx.db.patch(args.targetEmployeeId, {
       name: args.name,
-      email: args.email.toLowerCase().trim(),
+      email: emailClean,
       phone: args.phone,
-      department: args.department as any,
+      department: args.department,
       role: args.role,
       designation: args.designation,
       isActive: args.isActive,
@@ -251,9 +285,7 @@ export const updatePermission = mutation({
   },
   handler: async (ctx, args) => {
     const adminUser = await getAuthenticatedUser(ctx, args.token);
-    if (adminUser.department !== "Admin") {
-      throw new ConvexError("FORBIDDEN: Requires Admin access.");
-    }
+    requireSuperAdmin(adminUser);
 
     const existing = await ctx.db
       .query("role_permissions")
@@ -307,7 +339,7 @@ export const updateStandard = mutation({
     const standard = await ctx.db.get(args.standardId);
     if (!standard) throw new ConvexError("STANDARD_NOT_FOUND");
 
-    const isSuper = user.role === "SuperAdmin" || user.department === "Admin";
+    const isSuper = isSuperAdmin(user);
     const isDeptAdmin = user.role === "Admin" && user.department === standard.department;
 
     if (!isSuper && !isDeptAdmin) {
@@ -343,7 +375,7 @@ export const createStandard = mutation({
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx, args.token);
 
-    const isSuper = user.role === "SuperAdmin" || user.department === "Admin";
+    const isSuper = isSuperAdmin(user);
     const isDeptAdmin = user.role === "Admin" && user.department === args.department;
 
     if (!isSuper && !isDeptAdmin) {
@@ -371,7 +403,7 @@ export const deleteStandard = mutation({
     const standard = await ctx.db.get(args.standardId);
     if (!standard) throw new ConvexError("STANDARD_NOT_FOUND");
 
-    const isSuper = user.role === "SuperAdmin" || user.department === "Admin";
+    const isSuper = isSuperAdmin(user);
     const isDeptAdmin = user.role === "Admin" && user.department === standard.department;
 
     if (!isSuper && !isDeptAdmin) {
