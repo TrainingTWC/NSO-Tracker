@@ -50,7 +50,7 @@ Sign in with Employee ID `EMP001`, that email and the temp password, and choose 
 
 ## Security tests
 
-`reference/convex-password-login.test.ts.txt` is the current login suite (10 tests, needs vitest `environment: "node"` because login runs on Node). The older suite below predates the password login: its login-code and webhook tests no longer apply, its token/admin tests still do. It was (23 tests: login-code limits, token-gated queries, [webhook secret: those tests no longer apply, the webhook was removed], admin and self-edit rules, seed) was run in a throwaway copy using the repo's documented harness. To use it in the repo:
+`reference/convex-password-login.test.ts.txt` is the current login suite (12 tests, needs vitest `environment: "node"` because login runs on Node). The older suite below predates the password login: its login-code and webhook tests no longer apply, its token/admin tests still do. It was (23 tests: login-code limits, token-gated queries, [webhook secret: those tests no longer apply, the webhook was removed], admin and self-edit rules, seed) was run in a throwaway copy using the repo's documented harness. To use it in the repo:
 
 ```bash
 npm i -D convex-test vitest @edge-runtime/vm

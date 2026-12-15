@@ -149,7 +149,7 @@ export default function Login() {
         </div>
 
         <p className="text-center text-xs text-gray-600 mt-6 animate-in animate-in-delay-2">
-          Access is by invitation only. Ask your administrator for an account.
+          Access is by invitation only. New here? Use the personal link your administrator sent you.
         </p>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, useMutation, useAction } from "convex/react";
+import { useQuery, useMutation } from "convex/react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
@@ -247,10 +247,11 @@ function UsersTab({ token }: { token: string }) {
   const employees = useQuery(api.employees.listAll, { token });
   const updateRole = useMutation(api.employees.updateRole);
   const createEmployee = useMutation(api.employees.createEmployee);
-  const adminSetPassword = useAction(api.passwordAuth.adminSetPassword);
+  const createInvite = useMutation(api.invites.createInvite);
   const { user: me } = useAuth();
-  // Shown once: the temporary password for a newly invited or reset user.
-  const [tempPw, setTempPw] = useState<{ name: string; employeeId: string; email: string; pw: string } | null>(null);
+  // Shown once: the personal invite link for a newly invited or reset user.
+  const [invite, setInvite] = useState<{ name: string; employeeId: string; email: string; link: string; expiresAt: number } | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isNew, setIsNew] = useState(false);
@@ -285,22 +286,23 @@ function UsersTab({ token }: { token: string }) {
       isActive: emp.isActive,
     });
     setMsg("");
-    setTempPw(null);
+    setInvite(null);
   };
 
-  const issuePassword = async (targetId: string, label: { name: string; employeeId: string; email: string }) => {
-    const res = await adminSetPassword({ token, targetEmployeeId: targetId as Doc<"employees">["_id"] });
-    if (!res.success) throw new Error(res.error);
-    setTempPw({ ...label, pw: res.tempPassword });
+  const issueInvite = async (targetId: string, label: { name: string; employeeId: string; email: string }) => {
+    const res = await createInvite({ token, targetEmployeeId: targetId as Doc<"employees">["_id"] });
+    const link = `${window.location.origin}${import.meta.env.BASE_URL}#/activate?token=${res.inviteToken}`;
+    setCopied(false);
+    setInvite({ ...label, link, expiresAt: res.expiresAt });
   };
 
   const handleIssue = async () => {
     if (!selectedId) return;
-    if (!window.confirm("Issue a new temporary password? This signs the person out everywhere and their old password stops working.")) return;
+    if (!window.confirm("Send a new invite link? Their current password stops working and they are signed out everywhere until they use the new link.")) return;
     setLoading(true);
     setMsg("");
     try {
-      await issuePassword(selectedId, { name: form.name, employeeId: form.employeeId, email: form.email });
+      await issueInvite(selectedId, { name: form.name, employeeId: form.employeeId, email: form.email });
     } catch (err: unknown) {
       setMsg(`Error: ${err instanceof Error ? err.message : "Operation failed"}`);
     } finally {
@@ -322,7 +324,7 @@ function UsersTab({ token }: { token: string }) {
       isActive: true,
     });
     setMsg("");
-    setTempPw(null);
+    setInvite(null);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -341,8 +343,8 @@ function UsersTab({ token }: { token: string }) {
           role: form.role as any,
           designation: form.designation,
         });
-        await issuePassword(newId, { name: form.name, employeeId: form.employeeId.trim(), email: form.email.trim().toLowerCase() });
-        setMsg("Employee created and invited. Pass on the temporary password below.");
+        await issueInvite(newId, { name: form.name, employeeId: form.employeeId.trim(), email: form.email.trim().toLowerCase() });
+        setMsg("Employee created. Send them the invite link below.");
         setIsNew(false);
         setSelectedId(newId);
       } else {
@@ -531,36 +533,51 @@ function UsersTab({ token }: { token: string }) {
               )}
             </div>
 
-            {tempPw && (
-              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-1">
-                <p className="text-xs font-bold text-amber-300">Temporary password (shown once)</p>
-                <p className="font-mono text-lg text-white select-all break-all">{tempPw.pw}</p>
+            {invite && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
+                <p className="text-xs font-bold text-amber-300">Invite link for {invite.name} (shown once)</p>
+                <p className="font-mono text-xs text-white select-all break-all">{invite.link}</p>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    className="btn-ghost text-xs"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(invite.link);
+                      setCopied(true);
+                    }}
+                  >
+                    {copied ? "Copied" : "Copy link"}
+                  </button>
+                  <button type="button" className="text-xs text-indigo-400" onClick={() => setInvite(null)}>
+                    I've sent it, hide
+                  </button>
+                </div>
                 <p className="text-[11px] text-gray-400">
-                  Send {tempPw.name} their Employee ID <span className="font-mono">{tempPw.employeeId}</span>, email{" "}
-                  <span className="font-mono">{tempPw.email}</span> and this password through a private channel. They must
-                  choose their own password at first sign-in. It can't be shown again; issue a new one if lost.
+                  Send it only to {invite.name}. They open it, enter Employee ID{" "}
+                  <span className="font-mono">{invite.employeeId}</span> and email{" "}
+                  <span className="font-mono">{invite.email}</span>, and choose a password. It works once and expires on{" "}
+                  {new Date(invite.expiresAt).toLocaleDateString()}. It can't be shown again; send a new one if lost.
                 </p>
-                <button type="button" className="text-xs text-indigo-400" onClick={() => setTempPw(null)}>
-                  I've passed it on, hide
-                </button>
               </div>
             )}
 
             {!isNew && selectedId && selectedId !== me?._id && (
               <div className="flex items-center justify-between rounded-lg border border-white/5 p-3">
                 <div className="text-xs">
-                  <p className="text-gray-300 font-semibold">Password</p>
+                  <p className="text-gray-300 font-semibold">Access</p>
                   <p className="text-gray-500">
                     {(() => {
                       const e = employees.find((x) => x._id === selectedId);
-                      if (!e?.hasPassword) return "Not invited: can't sign in";
-                      return e.mustChangePassword ? "Temporary password pending" : "Set by the user";
+                      if (e?.access === "active") return "Active: has a password";
+                      if (e?.access === "invited") return "Invited: waiting for them to use the link";
+                      if (e?.access === "invite_expired") return "Invite expired: send a new one";
+                      return "Not invited: can't sign in";
                     })()}
                   </p>
                 </div>
                 <button type="button" onClick={handleIssue} disabled={loading} className="btn-ghost text-xs flex items-center gap-1">
                   <KeyRound className="w-3.5 h-3.5" />
-                  {employees.find((x) => x._id === selectedId)?.hasPassword ? "Reset password" : "Invite"}
+                  {employees.find((x) => x._id === selectedId)?.access === "active" ? "Reset access" : "Send invite"}
                 </button>
               </div>
             )}

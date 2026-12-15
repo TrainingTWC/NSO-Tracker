@@ -9,13 +9,13 @@ interface User {
   department: string;
   employeeId: string;
   role?: string;
-  mustChangePassword?: boolean;
 }
 
 interface AuthContextType {
   user: User | null | undefined; // undefined = loading
   token: string | null;
   login: (employeeId: string, email: string, password: string) => Promise<void>;
+  activate: (inviteToken: string, employeeId: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   isAdmin: boolean;
   canAccessDepartment: (dept: string) => boolean;
@@ -36,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const loginAction = useAction(api.passwordAuth.login);
+  const activateAction = useAction(api.passwordAuth.activate);
   const logoutMut = useMutation(api.auth.logout);
 
   // If session is invalid, clean up
@@ -48,6 +49,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (employeeId: string, email: string, password: string): Promise<void> => {
     const result = await loginAction({ employeeId, email, password });
+    if (!result.success) {
+      throw new Error(result.error);
+    }
+    localStorage.setItem(TOKEN_KEY, result.token);
+    setToken(result.token);
+  };
+
+  const activate = async (inviteToken: string, employeeId: string, email: string, password: string): Promise<void> => {
+    const result = await activateAction({ inviteToken, employeeId, email, password });
     if (!result.success) {
       throw new Error(result.error);
     }
@@ -80,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         token,
         login,
+        activate,
         logout,
         isAdmin,
         canAccessDepartment,

@@ -1,10 +1,9 @@
-// Internal-only database steps for password login. Nothing here is reachable
-// from a browser; passwordAuth.ts (Node) calls these after doing the hashing.
+// Internal-only database steps for password login and invites. Nothing here is
+// reachable from a browser; passwordAuth.ts (Node) calls these after hashing.
 import { v } from "convex/values";
 import { internalMutation, internalQuery } from "./_generated/server";
-import type { QueryCtx } from "./_generated/server";
+import type { QueryCtx, MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
-import { getAuthenticatedUser, requireSuperAdmin } from "./employees";
 
 export const MAX_FAILED = 5;
 export const LOCK_MS = 15 * 60 * 1000;
@@ -17,6 +16,22 @@ async function credFor(ctx: QueryCtx, employeeId: Id<"employees">) {
     .unique();
 }
 
+const sessionEmployee = (e: {
+  _id: Id<"employees">;
+  name: string;
+  email: string;
+  department: string;
+  employeeId: string;
+  role?: string;
+}) => ({
+  _id: e._id,
+  name: e.name,
+  email: e.email,
+  department: e.department,
+  employeeId: e.employeeId,
+  role: e.role,
+});
+
 // Finds the one active employee whose email AND employee ID both match.
 export const getLoginTarget = internalQuery({
   args: { email: v.string(), employeeId: v.string() },
@@ -28,7 +43,7 @@ export const getLoginTarget = internalQuery({
     if (!employee || !employee.isActive) return null;
     if (employee.employeeId.trim().toLowerCase() !== args.employeeId) return null;
     const cred = await credFor(ctx, employee._id);
-    if (!cred) return null; // never invited
+    if (!cred) return null; // not activated yet
     return {
       employeeDocId: employee._id,
       hash: cred.hash,
@@ -51,40 +66,69 @@ export const recordFailure = internalMutation({
   },
 });
 
+async function startSession(ctx: MutationCtx, employeeDocId: Id<"employees">) {
+  // One active session per employee
+  const old = await ctx.db
+    .query("sessions")
+    .withIndex("by_employeeId", (q) => q.eq("employeeId", employeeDocId))
+    .collect();
+  for (const s of old) await ctx.db.delete(s._id);
+
+  const token = crypto.randomUUID() + "-" + crypto.randomUUID();
+  await ctx.db.insert("sessions", {
+    employeeId: employeeDocId,
+    token,
+    expiresAt: Date.now() + SESSION_MS,
+  });
+  return token;
+}
+
 export const completeLogin = internalMutation({
   args: { employeeDocId: v.id("employees") },
   handler: async (ctx, args) => {
     const employee = await ctx.db.get(args.employeeDocId);
     const cred = await credFor(ctx, args.employeeDocId);
     if (!employee || !employee.isActive || !cred) return null;
-
     await ctx.db.patch(cred._id, { failedCount: 0, lockedUntil: undefined });
+    const token = await startSession(ctx, employee._id);
+    return { token, employee: sessionEmployee(employee) };
+  },
+});
 
-    // One active session per employee
-    const old = await ctx.db
-      .query("sessions")
-      .withIndex("by_employeeId", (q) => q.eq("employeeId", employee._id))
-      .collect();
-    for (const s of old) await ctx.db.delete(s._id);
+// Invite link check: the secret must match, it must be unused and unexpired,
+// and the person must give the Employee ID and email it was issued for.
+export const findInvite = internalQuery({
+  args: { tokenHash: v.string(), email: v.string(), employeeId: v.string() },
+  handler: async (ctx, args) => {
+    const invite = await ctx.db
+      .query("invites")
+      .withIndex("by_tokenHash", (q) => q.eq("tokenHash", args.tokenHash))
+      .unique();
+    if (!invite || Date.now() > invite.expiresAt) return null;
+    const employee = await ctx.db.get(invite.employeeId);
+    if (!employee || !employee.isActive) return null;
+    if (employee.email !== args.email) return null;
+    if (employee.employeeId.trim().toLowerCase() !== args.employeeId) return null;
+    return { inviteId: invite._id, employeeDocId: employee._id };
+  },
+});
 
-    const token = crypto.randomUUID() + "-" + crypto.randomUUID();
-    await ctx.db.insert("sessions", {
-      employeeId: employee._id,
-      token,
-      expiresAt: Date.now() + SESSION_MS,
-    });
-    return {
-      token,
-      mustChangePassword: cred.mustChange,
-      employee: {
-        _id: employee._id,
-        name: employee.name,
-        email: employee.email,
-        department: employee.department,
-        employeeId: employee.employeeId,
-        role: employee.role,
-      },
-    };
+// Uses up the invite, saves the chosen password and signs the person in.
+export const consumeInvite = internalMutation({
+  args: { inviteId: v.id("invites"), employeeDocId: v.id("employees"), hash: v.string() },
+  handler: async (ctx, args) => {
+    const invite = await ctx.db.get(args.inviteId);
+    const employee = await ctx.db.get(args.employeeDocId);
+    if (!invite || Date.now() > invite.expiresAt || !employee || !employee.isActive) return null;
+    await ctx.db.delete(invite._id); // single use
+
+    const cred = await credFor(ctx, employee._id);
+    const fields = { hash: args.hash, failedCount: 0, lockedUntil: undefined, updatedAt: Date.now() };
+    if (cred) await ctx.db.patch(cred._id, fields);
+    else await ctx.db.insert("credentials", { employeeId: employee._id, ...fields });
+
+    const token = await startSession(ctx, employee._id);
+    return { token, employee: sessionEmployee(employee) };
   },
 });
 
@@ -111,53 +155,18 @@ export const sessionCredential = internalQuery({
   },
 });
 
-// Super admin only, and never for yourself (use "change password" for that).
-export const checkAdminTarget = internalQuery({
-  args: { token: v.string(), targetEmployeeId: v.id("employees") },
-  handler: async (ctx, args) => {
-    const admin = await getAuthenticatedUser(ctx, args.token);
-    requireSuperAdmin(admin);
-    const target = await ctx.db.get(args.targetEmployeeId);
-    if (!target) return { ok: false as const, error: "EMPLOYEE_NOT_FOUND" };
-    if (target._id === admin._id)
-      return { ok: false as const, error: "Use Change Password for your own account." };
-    if (!target.isActive)
-      return { ok: false as const, error: "That account is deactivated. Reactivate it first." };
-    return { ok: true as const, employeeDocId: target._id };
-  },
-});
-
-export const getEmployeeByEmail = internalQuery({
-  args: { email: v.string() },
-  handler: async (ctx, args) => {
-    const e = await ctx.db
-      .query("employees")
-      .withIndex("by_email", (q) => q.eq("email", args.email))
-      .unique();
-    return e ? e._id : null;
-  },
-});
-
-// Stores a new hash and signs the person out everywhere (except keepToken).
+// Own password change: stores the new hash, signs out every other device.
 export const applyPassword = internalMutation({
-  args: {
-    employeeDocId: v.id("employees"),
-    hash: v.string(),
-    mustChange: v.boolean(),
-    keepToken: v.optional(v.string()),
-  },
+  args: { employeeDocId: v.id("employees"), hash: v.string(), keepToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const cred = await credFor(ctx, args.employeeDocId);
-    const fields = {
+    if (!cred) return;
+    await ctx.db.patch(cred._id, {
       hash: args.hash,
-      mustChange: args.mustChange,
       failedCount: 0,
       lockedUntil: undefined,
       updatedAt: Date.now(),
-    };
-    if (cred) await ctx.db.patch(cred._id, fields);
-    else await ctx.db.insert("credentials", { employeeId: args.employeeDocId, ...fields });
-
+    });
     const sessions = await ctx.db
       .query("sessions")
       .withIndex("by_employeeId", (q) => q.eq("employeeId", args.employeeDocId))

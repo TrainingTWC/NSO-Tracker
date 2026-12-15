@@ -25,11 +25,6 @@ export const getCurrentUser = query({
       return null;
     }
 
-    const cred = await ctx.db
-      .query("credentials")
-      .withIndex("by_employeeId", (q) => q.eq("employeeId", employee._id))
-      .unique();
-
     return {
       _id: employee._id,
       name: employee.name,
@@ -37,7 +32,6 @@ export const getCurrentUser = query({
       department: employee.department,
       employeeId: employee.employeeId,
       role: employee.role,
-      mustChangePassword: !!cred?.mustChange,
     };
   },
 });

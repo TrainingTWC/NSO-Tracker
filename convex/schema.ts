@@ -96,11 +96,21 @@ export default defineSchema({
   credentials: defineTable({
     employeeId: v.id("employees"),
     hash: v.string(), // scrypt$N$r$p$salt$hash
-    mustChange: v.boolean(), // temp password: must be replaced before using the app
+    mustChange: v.optional(v.boolean()), // legacy (temp-password flow); unused now
     failedCount: v.number(), // wrong passwords since last success / lockout
     lockedUntil: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_employeeId", ["employeeId"]),
+
+  // ─── Auth: invite links. Only a SHA-256 of the secret link token is stored.
+  invites: defineTable({
+    employeeId: v.id("employees"),
+    tokenHash: v.string(),
+    expiresAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_employeeId", ["employeeId"]),
 
   // ─── Auth: Sessions ──────────────────────────────────────────
   sessions: defineTable({

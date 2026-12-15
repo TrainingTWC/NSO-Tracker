@@ -6,10 +6,9 @@ import { useAuth } from "../lib/auth-context";
 import { KeyRound, Loader2 } from "lucide-react";
 
 export default function ChangePassword() {
-  const { token, user, logout } = useAuth();
+  const { token } = useAuth();
   const changePassword = useAction(api.passwordAuth.changePassword);
   const navigate = useNavigate();
-  const forced = !!user?.mustChangePassword;
 
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -51,18 +50,16 @@ export default function ChangePassword() {
             <KeyRound className="w-7 h-7 text-indigo-400" />
           </div>
           <h1 className="text-2xl font-bold text-white mb-1" style={{ fontFamily: "var(--font-display)" }}>
-            {forced ? "Set your own password" : "Change password"}
+            Change password
           </h1>
           <p className="text-sm text-gray-500">
-            {forced
-              ? "You signed in with a temporary password. Choose a new one to continue."
-              : "Other devices will be signed out."}
+            Other devices will be signed out.
           </p>
         </div>
 
         <form onSubmit={submit} className="glass-card-static p-8 space-y-4">
           <div>
-            <label className="input-label">{forced ? "Temporary password" : "Current password"}</label>
+            <label className="input-label">Current password</label>
             <input
               type="password"
               className="input-field"
@@ -104,15 +101,10 @@ export default function ChangePassword() {
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save password"}
           </button>
 
-          {forced ? (
-            <button type="button" className="btn-ghost w-full text-sm" onClick={() => logout()}>
-              Sign out
-            </button>
-          ) : (
-            <Link to="/dashboard" className="btn-ghost w-full text-sm block text-center">
-              Cancel
-            </Link>
-          )}
+          <Link to="/dashboard" className="btn-ghost w-full text-sm block text-center">
+            Cancel
+          </Link>
+
         </form>
       </div>
     </div>

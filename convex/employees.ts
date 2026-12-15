@@ -22,13 +22,6 @@ export async function getAuthenticatedUser(
     throw new ConvexError("ACCOUNT_DEACTIVATED");
   }
 
-  // A temporary password must be replaced before any data can be read.
-  const cred = await ctx.db
-    .query("credentials")
-    .withIndex("by_employeeId", (q) => q.eq("employeeId", employee._id))
-    .unique();
-  if (cred?.mustChange) throw new ConvexError("PASSWORD_CHANGE_REQUIRED");
-
   return employee;
 }
 
@@ -134,8 +127,19 @@ export const listAll = query({
           .query("credentials")
           .withIndex("by_employeeId", (q) => q.eq("employeeId", emp._id))
           .unique();
-        // Only flags are returned, never the hash.
-        return { ...emp, hasPassword: !!cred, mustChangePassword: !!cred?.mustChange };
+        const invite = await ctx.db
+          .query("invites")
+          .withIndex("by_employeeId", (q) => q.eq("employeeId", emp._id))
+          .first();
+        // Only status is returned, never a hash or token.
+        const access: "active" | "invited" | "invite_expired" | "not_invited" = cred
+          ? "active"
+          : invite
+            ? Date.now() < invite.expiresAt
+              ? "invited"
+              : "invite_expired"
+            : "not_invited";
+        return { ...emp, access, inviteExpiresAt: invite?.expiresAt };
       })
     );
   },

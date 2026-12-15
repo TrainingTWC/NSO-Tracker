@@ -10,8 +10,9 @@
 | Path | What's there |
 |------|--------------|
 | `convex/schema.ts` | Tables: employees, role_permissions, task_standards, credentials, sessions, stores, tasks, timeline_history |
-| `convex/passwordAuth.ts` | Node actions: login, change password, admin invite/reset, CLI first-admin password |
-| `convex/credentials.ts` | Internal DB steps for the above (lockout, sessions, password storage) |
+| `convex/passwordAuth.ts` | Node actions: login, activate (from invite link), change password |
+| `convex/invites.ts` | Admin `createInvite` and CLI `issueInviteCli` (invite link, 7-day expiry, hash only stored) |
+| `convex/credentials.ts` | Internal DB steps for the above (lockout, invite check/consume, sessions, password storage) |
 | `convex/auth.ts` | Current user, logout |
 | `convex/employees.ts` | Session check, admin helpers, employee/permission/standard management, first-admin seed |
 | `convex/stores.ts`, `convex/tasks.ts` | Store lifecycle, tasks, snag ledger, metrics |
@@ -26,5 +27,5 @@
 - **Every public query and mutation takes a `token` argument and checks it on the server** with `getAuthenticatedUser` (`convex/employees.ts`). The front end hiding a button is never the protection.
 - Admin rules live in one place: `isSuperAdmin`, `isAdminUser`, `requireSuperAdmin`, `enforceDepartment` in `convex/employees.ts`. Use them; don't write new inline role checks.
 - `seedDemoEmployee` is an `internalMutation`: only server code or the CLI can run them, never a browser.
-- Passwords: scrypt hash in `credentials`; 5 wrong tries lock the account 15 min; every failure looks the same; a temp password blocks all data until changed (`getAuthenticatedUser` throws `PASSWORD_CHANGE_REQUIRED`).
+- Passwords: scrypt hash in `credentials`; 5 wrong tries lock the account 15 min; every failure looks the same; an invite link works once and expires; tables `credentials` and `invites`.
 - Gotcha: a Convex mutation that throws **rolls back its writes**. The failed-attempt counter only works because `passwordAuth:login` *returns* a failure instead of throwing.
