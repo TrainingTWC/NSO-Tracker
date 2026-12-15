@@ -14,7 +14,7 @@
 - `upsertCachedEmployee` and `seedDemoEmployee` are internal-only (a public call could have created an admin account).
 - Prism webhook deleted (404 on both new deployments).
 - Every store/task/history/metrics/employee query needs a valid login token. The open `employees.list` is gone.
-- Login switched to Employee ID + email + password, invite-only, on branch only (not yet deployed to dev/prod, frontend not moved): scrypt, lockout, forced first-time change, admin invite/reset. 10 tests in `reference/convex-password-login.test.ts.txt`.
+- Login switched to Employee ID + email + password, invite-only, deployed to dev robust-rooster-181 and tested end to end there 2026-12-15 (31 checks, dev restored to clean afterwards); NOT yet on prod scintillating-goshawk-841 (prod still runs the old code login); frontend/deploy.yml not moved: scrypt, lockout, forced first-time change, admin invite/reset. 10 tests in `reference/convex-password-login.test.ts.txt`.
 - One shared definition of admin; nobody edits their own role/department/active flag; employee directory admin-only; email clashes refused.
 - `npm audit fix`: 0 vulnerabilities (was 22, 1 critical).
 - `ErrorBoundary`: if a session is replaced or expires mid-use, the user lands on login instead of a blank page (found by the gstack review).
