@@ -33,6 +33,13 @@
 - State borders (official outline), zoom/pan/pinch, buttons, pins that cluster and spread, zoom to the chosen store. Checked in headless Chrome with fake pins (country view, zoom to Mumbai and Leh, dark theme, phone width). The real page was not opened with a login, and drag/pinch were not exercised in a real browser: the owner should try both.
 - Known limits: Lakshadweep and the Andaman islands are tiny after simplification; the boundary data's licence is unclear (see decisions).
 
+## BD Pipeline Tracker sheet loaded (2026-12-17, one-off, dev and live prod)
+
+- Source: sheet "BD Tracker Pan India" of the owner's "BD Pipeline Tracker December" workbook (22 sheets; the other 21 were not imported). 887 sites loaded: 501 Dropped, 180 Opened, 146 Pipeline, 17 Ops approved, 15 LOI signed, 13 Under construction, 12 SAM approved, 3 Agreement signed. The 8 earlier stores were deleted first (owner's choice). Counts verified identical on dev and prod. Backups before the load (outside the repo): prod-before-sheet-import.zip.
+- Mapping: the app's store fields and BD milestone dates match the sheet's columns one-to-one. Excel serial dates and text dates (dd-mm-yyyy) were converted; formula "day count" cells were dropped. Store code kept where the sheet had one (206 sites); the other 681 got generated ids `BD-0001`, `BD-0002`... Asset type and concept spellings were normalised to the app's lists (a few unknown values like "Tech Park" and "Captive" left blank). Dropped sites carry the sheet's remark as the dropped reason; the sheet has no dropped date.
+- Tasks: the app only creates the task checklist at "Agreement signed". The 16 live sites (Agreement signed / Ops approved / Under construction) that had an agreement date got the 13 standard tasks counted from that date (208 tasks), **all marked not complete because the sheet has no task completion data, so they will show as overdue**. The other 17 live sites have no agreement date in the sheet and got no tasks. 508 sites have no tentative opening date.
+- How it was done: a throwaway internal loader (not in the repo) fed from a converted copy of the sheet, run through the Convex CLI in batches, then removed from the repo, dev and prod. There is still no Excel upload/download feature (owner has not asked for it).
+
 ## Pending
 
 **Medium (from the audit, not started)**
