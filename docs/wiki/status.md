@@ -21,6 +21,13 @@
 
 **Checked:** `npm run build` and `npx tsc -p convex --noEmit` pass. A 23-test suite of the security behaviour passes (kept in `reference/`, not wired into the repo, see runbook). gstack `/review` found 1 blocker (the blank page above, fixed) and 1 small bug (fixed). Employees table held one account (the owner's) on 2026-12-15.
 
+## Redesign: "Roastery Board" (2026-12-16, working tree only)
+
+- **Done (not committed, not deployed):** tokens and fonts (`index.css`), UI kit (`src/components/ui/`), shell (sidebar, topbar, tab bar, drawer nav, collapsible rail), sign in, activate, change password, dashboard, stores, store detail with task list and snag log, site editor, bulk editor, map chrome, timeline, analytics, admin. Legacy CSS removed.
+- **Checks run:** `npm run build` and `npx tsc -p convex --noEmit` pass. Lint went from 77 to 17 problems (13 errors left are pre-existing in `convex/` and two context files).
+- **Checked visually (headless Chrome):** sign in at 1440 and 390; shell at 1440, 900 and 390; collapsed rail; mobile nav drawer. Data screens were not seen with real data (no login in the sandbox).
+- **Pending:** owner to look at every screen with real data in light and dark. Real India map (next task). Map pins are still SVG circles, not buttons, because the map component is out of scope. Admin invite flow and the Activate page need a real invite to be tested end to end.
+
 ## Pending
 
 **Medium (from the audit, not started)**

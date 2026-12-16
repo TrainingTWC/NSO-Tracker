@@ -32,36 +32,68 @@ export function daysDiff(dateA: string, dateB: string): number {
   }
 }
 
-/** Get status badge class */
-export function getStatusBadgeClass(status: string): string {
-  const map: Record<string, string> = {
-    PIPELINE: "badge-pipeline",
-    LOI_SIGNED: "badge-loi-signed",
-    SAM_APPROVED: "badge-sam-approved",
-    AGREEMENT_SIGNED: "badge-agreement-signed",
-    OPS_APPROVED: "badge-ops-approved",
-    UNDER_CONSTRUCTION: "badge-under-construction",
-    HANDOVER_READY: "badge-handover-ready",
-    OPENED: "badge-opened",
-    DROPPED: "badge-dropped",
-  };
-  return `badge ${map[status] || "badge-pipeline"}`;
-}
-
-/** Format status label for display */
+/** Format status label for display (sentence case; stored values are unchanged) */
 export function formatStatus(status: string): string {
   const map: Record<string, string> = {
     PIPELINE: "Pipeline",
-    LOI_SIGNED: "LOI Signed",
-    SAM_APPROVED: "SAM Approved",
-    AGREEMENT_SIGNED: "Agreement Signed",
-    OPS_APPROVED: "Ops Approved",
-    UNDER_CONSTRUCTION: "Under Construction",
-    HANDOVER_READY: "Handover Ready",
+    LOI_SIGNED: "LOI signed",
+    SAM_APPROVED: "SAM approved",
+    AGREEMENT_SIGNED: "Agreement signed",
+    OPS_APPROVED: "Ops approved",
+    UNDER_CONSTRUCTION: "Under construction",
+    HANDOVER_READY: "Handover ready",
     OPENED: "Opened",
     DROPPED: "Dropped",
   };
   return map[status] || status;
+}
+
+export type StatusPhase = "deal" | "build" | "ready" | "open" | "drop";
+
+/** Lifecycle phase for a status: drives the chip colour */
+export function getStatusPhase(status: string): StatusPhase {
+  const map: Record<string, StatusPhase> = {
+    PIPELINE: "deal",
+    LOI_SIGNED: "deal",
+    SAM_APPROVED: "deal",
+    AGREEMENT_SIGNED: "build",
+    OPS_APPROVED: "build",
+    UNDER_CONSTRUCTION: "build",
+    HANDOVER_READY: "ready",
+    OPENED: "open",
+    DROPPED: "drop",
+  };
+  return map[status] || "deal";
+}
+
+/** Chip class for a status, e.g. "chip chip-build" */
+export function getStatusChipClass(status: string): string {
+  return `chip chip-${getStatusPhase(status)}`;
+}
+
+/** Delay tone for a number of days late (+) or early (-) */
+export function delayTone(days: number): "late" | "risk" | "ok" | "neutral" {
+  if (days >= 7) return "late";
+  if (days >= 1) return "risk";
+  if (days < 0) return "ok";
+  return "neutral";
+}
+
+/** Delay label: "+9d", a real minus sign for early ("−2d"), or "—" when on time */
+export function formatDelay(days: number): string {
+  if (days > 0) return `+${days}d`;
+  if (days < 0) return `\u2212${Math.abs(days)}d`;
+  return "—";
+}
+
+/** Whole calendar days from today (IST) to an ISO date (IST). Negative = past. */
+export function daysUntil(iso: string): number {
+  const todayKey = format(toZonedTime(new Date(), IST_TIMEZONE), "yyyy-MM-dd");
+  const targetKey = format(toZonedTime(new Date(iso), IST_TIMEZONE), "yyyy-MM-dd");
+  const [ty, tm, td] = todayKey.split("-").map(Number);
+  const [gy, gm, gd] = targetKey.split("-").map(Number);
+  const ms = Date.UTC(gy, gm - 1, gd) - Date.UTC(ty, tm - 1, td);
+  return Math.round(ms / (1000 * 60 * 60 * 24));
 }
 
 /** Status funnel grouped into coarse buckets, for KPI/dashboard summaries */
@@ -90,12 +122,13 @@ export const STATUS_BUCKET_LABELS: Record<StatusBucket, string> = {
   DROPPED: "Dropped",
 };
 
+// CSS strings: use only in style={{ background: ... }}
 export const STATUS_BUCKET_COLORS: Record<StatusBucket, string> = {
-  PIPELINE: "#F59E0B",
-  ACTIVE: "#6366F1",
-  HANDOVER_READY: "#10B981",
-  OPENED: "#38BDF8",
-  DROPPED: "#64748B",
+  PIPELINE: "var(--viz-deal)",
+  ACTIVE: "var(--viz-build)",
+  HANDOVER_READY: "var(--viz-ready)",
+  OPENED: "var(--viz-open)",
+  DROPPED: "var(--viz-drop)",
 };
 
 /** Department display label */
@@ -113,3 +146,11 @@ export function formatDepartment(dept: string): string {
   };
   return map[dept] || dept;
 }
+
+/** Admin and BD users see the Admin area (same rule as before). */
+export function canSeeAdmin(department?: string): boolean {
+  return department === "Admin" || department === "BD";
+}
+
+/** Department order used on the store page (matches the old page). */
+export const DEPT_ORDER = ["Legal", "Finance", "Projects", "SupplyChain", "HR", "Training", "NSO_Ops"];

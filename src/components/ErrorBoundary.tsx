@@ -37,10 +37,11 @@ export default class ErrorBoundary extends Component<
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className="min-h-dvh flex items-center justify-center p-4">
-        <div className="text-center">
-          <p className="text-sm text-gray-500 mb-4">Something went wrong. Please reload the page.</p>
-          <button className="btn-primary" onClick={() => window.location.reload()}>
+      <div className="min-h-dvh flex items-center justify-center p-4" style={{ background: "var(--bg)" }}>
+        <div className="card" style={{ padding: 24, textAlign: "center", maxWidth: 420 }}>
+          <h1 className="t-h2" style={{ marginBottom: 8 }}>Something went wrong</h1>
+          <p className="t-sm muted" style={{ margin: "0 0 16px" }}>Please reload the page.</p>
+          <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
             Reload
           </button>
         </div>

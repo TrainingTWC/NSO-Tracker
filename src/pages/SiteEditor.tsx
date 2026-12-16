@@ -1,33 +1,24 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation } from "convex/react";
+import { AlertTriangle, CircleCheck, FileText, Store as StoreIcon, Trash2, Upload } from "lucide-react";
 import { api } from "../../convex/_generated/api";
-import { useAuth } from "../lib/auth-context";
-import { formatIST, formatStatus, getStatusBadgeClass } from "../lib/utils";
 import type { Id } from "../../convex/_generated/dataModel";
-import {
-  ArrowLeft,
-  Loader2,
-  Upload,
-  FileText,
-  Trash2,
-  AlertTriangle,
-  CheckCircle2,
-  Save,
-} from "lucide-react";
-
-// ─── Status funnel (excludes terminal DROPPED, which is a side-branch) ──
-const STATUS_FLOW = [
-  "PIPELINE",
-  "LOI_SIGNED",
-  "SAM_APPROVED",
-  "AGREEMENT_SIGNED",
-  "OPS_APPROVED",
-  "UNDER_CONSTRUCTION",
-  "HANDOVER_READY",
-  "OPENED",
-];
-
+import { useAuth } from "../lib/auth-context";
+import { formatIST, formatStatus } from "../lib/utils";
+import { PageHeader } from "../components/ui/PageHeader";
+import { PageSkeleton } from "../components/ui/PageSkeleton";
+import { NoAccess } from "../components/ui/NoAccess";
+import { Button } from "../components/ui/Button";
+import { Card } from "../components/ui/Card";
+import { Field } from "../components/ui/Field";
+import { Input, Select, Textarea } from "../components/ui/Input";
+import { Banner } from "../components/ui/Banner";
+import { StageStepper } from "../components/ui/StageStepper";
+import { StatusChip } from "../components/ui/StatusChip";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { EmptyState } from "../components/ui/EmptyState";
+import { useToast } from "../components/ui/useToast";
 const NEXT_STATUS: Record<string, string> = {
   PIPELINE: "LOI_SIGNED",
   LOI_SIGNED: "SAM_APPROVED",
@@ -152,11 +143,26 @@ const CONSTRUCTION_FIELDS: [string, string][] = [
   ["handoverDate", "Handover"],
 ];
 
+
+const SECTIONS = [
+  { id: "sec-identity", label: "Identity & location" },
+  { id: "sec-stage", label: "Stage", editOnly: true },
+  { id: "sec-funnel", label: "BD funnel dates" },
+  { id: "sec-agreement", label: "Agreement & registration" },
+  { id: "sec-construction", label: "Construction & opening" },
+  { id: "sec-docket", label: "NSO docket" },
+  { id: "sec-remarks", label: "Rental & remarks" },
+  { id: "sec-danger", label: "Danger zone", adminOnly: true, editOnly: true },
+];
+
+const FIELD_GRID = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 16 } as const;
+
 export default function SiteEditor() {
   const { storeId } = useParams<{ storeId: string }>();
   const isEdit = !!storeId;
   const navigate = useNavigate();
   const { token, user } = useAuth();
+  const toast = useToast();
 
   const store = useQuery(
     api.stores.getStore,
@@ -178,14 +184,14 @@ export default function SiteEditor() {
   const [saved, setSaved] = useState(false);
   const [dropForm, setDropForm] = useState({ date: "", reason: "" });
   const [showDropForm, setShowDropForm] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const canEdit = user?.department === "Admin" || user?.department === "BD";
   const isAdmin =
     user?.department === "Admin" || user?.role === "SuperAdmin" || user?.role === "Admin";
 
-  // Seed form when editing an existing store — only once per store, so that
-  // live query updates (e.g. from clicking a status-transition button) don't
-  // clobber whatever the user is mid-editing in the rest of the form.
+  // Seed form when editing an existing store, only once per store, so live
+  // query updates don't clobber what the user is typing.
   const seededForRef = useRef<string | null>(null);
   useEffect(() => {
     if (isEdit && store && seededForRef.current !== store._id) {
@@ -217,38 +223,32 @@ export default function SiteEditor() {
     }
   }, [isEdit, store]);
 
-  const updateField = (field: string, value: string) =>
-    setForm((f) => ({ ...f, [field]: value }));
+  const updateField = (field: string, value: string) => setForm((f) => ({ ...f, [field]: value }));
   const updateBdField = (key: string, value: string) =>
     setForm((f) => ({ ...f, bdPipeline: { ...f.bdPipeline, [key]: value } }));
 
   if (!canEdit) {
-    return (
-      <div className="glass-card-static p-8 text-center max-w-lg mx-auto mt-12">
-        <h2 className="text-xl font-bold text-red-400 mb-2">Access Denied</h2>
-        <p className="text-sm text-gray-500">
-          Only Business Development (BD) officers and Administrators can create or edit sites.
-        </p>
-      </div>
-    );
+    return <NoAccess body="Only Business Development and Admin can create or edit sites." />;
   }
 
   if (isEdit && store === undefined) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
+    return <PageSkeleton variant="detail" />;
   }
 
   if (isEdit && store === null) {
     return (
-      <div className="text-center py-20">
-        <p className="text-gray-500">Site not found.</p>
-        <button className="btn-ghost mt-4" onClick={() => navigate("/dashboard/stores")}>
-          Back to Stores
-        </button>
-      </div>
+      <Card>
+        <EmptyState
+          icon={StoreIcon}
+          title="Store not found"
+          body="It may have been deleted."
+          action={
+            <Button as="link" to="/dashboard/stores" variant="secondary">
+              Back to stores
+            </Button>
+          }
+        />
+      </Card>
     );
   }
 
@@ -298,14 +298,14 @@ export default function SiteEditor() {
         assetType: form.assetType || undefined,
         storeConcept: form.storeConcept || undefined,
         bdManager: form.bdManager.trim() || undefined,
-        relocationOrNew: (form.relocationOrNew || undefined) as any,
+        relocationOrNew: (form.relocationOrNew || undefined) as "New" | "Relocation" | undefined,
         carpetArea: form.carpetArea ? Number(form.carpetArea) : undefined,
         covers: form.covers ? Number(form.covers) : undefined,
         rentalNotes: form.rentalNotes.trim() || undefined,
         samAds: form.samAds.trim() || undefined,
         remark: form.remark.trim() || undefined,
         targetDoo: form.targetDoo ? fromDateInput(form.targetDoo) : "",
-        bdPipeline: bdPipelinePayload as any,
+        bdPipeline: bdPipelinePayload as never,
       };
 
       if (isEdit) {
@@ -313,7 +313,7 @@ export default function SiteEditor() {
           ...basePayload,
           storeId: storeId as Id<"stores">,
           newStoreId: form.storeId.toUpperCase().trim(),
-          ...(nsoDocketStorageId ? { nsoDocketStorageId: nsoDocketStorageId as any } : {}),
+          ...(nsoDocketStorageId ? { nsoDocketStorageId: nsoDocketStorageId as Id<"_storage"> } : {}),
         });
         setSaved(true);
         setDocketFile(null);
@@ -321,12 +321,13 @@ export default function SiteEditor() {
         const newId = await createSite({
           ...basePayload,
           storeId: form.storeId.toUpperCase().trim(),
-          nsoDocketStorageId: nsoDocketStorageId as any,
+          nsoDocketStorageId: nsoDocketStorageId as Id<"_storage"> | undefined,
         });
         navigate(`/dashboard/stores/${newId}/edit`);
       }
-    } catch (err: any) {
-      setError(err?.data || err?.message || "Failed to save.");
+    } catch (err: unknown) {
+      const e = err as { data?: unknown; message?: string };
+      setError(String(e?.data || e?.message || "Failed to save."));
     } finally {
       setLoading(false);
     }
@@ -340,8 +341,9 @@ export default function SiteEditor() {
     setError("");
     try {
       await updateStatus({ token, storeId: store._id, newStatus: next });
-    } catch (err: any) {
-      setError(err?.data || err?.message || "Failed to advance status.");
+    } catch (err: unknown) {
+      const e = err as { data?: unknown; message?: string };
+      setError(String(e?.data || e?.message || "Failed to advance status."));
     } finally {
       setLoading(false);
     }
@@ -357,8 +359,10 @@ export default function SiteEditor() {
     setError("");
     try {
       await signAgreement({ token, storeId: store._id, targetDoo: fromDateInput(form.targetDoo) });
-    } catch (err: any) {
-      setError(err?.data || err?.message || "Failed to sign agreement.");
+      toast({ tone: "ok", text: "Agreement signed. Department tasks created." });
+    } catch (err: unknown) {
+      const e = err as { data?: unknown; message?: string };
+      setError(String(e?.data || e?.message || "Failed to sign agreement."));
     } finally {
       setLoading(false);
     }
@@ -380,8 +384,9 @@ export default function SiteEditor() {
         droppedReason: dropForm.reason.trim(),
       });
       setShowDropForm(false);
-    } catch (err: any) {
-      setError(err?.data || err?.message || "Failed to mark as dropped.");
+    } catch (err: unknown) {
+      const e = err as { data?: unknown; message?: string };
+      setError(String(e?.data || e?.message || "Failed to mark as dropped."));
     } finally {
       setLoading(false);
     }
@@ -389,475 +394,449 @@ export default function SiteEditor() {
 
   const handleDelete = async () => {
     if (!token || !store) return;
-    if (
-      !window.confirm(
-        `Permanently delete "${store.name}" (${store.storeId})? This removes all its tasks, snag history, and the NSO docket. This cannot be undone.`
-      )
-    )
-      return;
     setLoading(true);
     try {
       await deleteStore({ token, storeId: store._id });
       navigate("/dashboard/stores");
-    } catch (err: any) {
-      setError(err?.data || err?.message || "Failed to delete store.");
+    } catch (err: unknown) {
+      const e = err as { data?: unknown; message?: string };
+      setError(String(e?.data || e?.message || "Failed to delete store."));
       setLoading(false);
+      setDeleteOpen(false);
     }
   };
 
-  const statusIdx = store ? STATUS_FLOW.indexOf(store.status) : -1;
+  const sectionVisible = (s: (typeof SECTIONS)[number]) =>
+    (!s.editOnly || isEdit) && (!s.adminOnly || (isEdit && isAdmin));
+  const backTo = isEdit ? `/dashboard/stores/${storeId}` : "/dashboard/stores";
 
   return (
-    <div className="max-w-4xl mx-auto">
-      <button
-        className="flex items-center gap-2 text-sm text-gray-500 hover:text-white mb-6 transition-colors"
-        onClick={() => navigate(isEdit ? `/dashboard/stores/${storeId}` : "/dashboard/stores")}
-      >
-        <ArrowLeft className="w-4 h-4" />
-        {isEdit ? "Back to Store" : "Back to Stores"}
-      </button>
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      <PageHeader
+        title={isEdit && store ? store.name : "New site"}
+        subtitle={
+          isEdit
+            ? "Edit every detail of this site in one place."
+            : "Create a new site. Only basic identity is required. Everything else can be filled in now or later."
+        }
+        crumb={{ to: backTo, label: isEdit ? "Back to store" : "Back to stores" }}
+        actions={
+          <>
+            {isEdit && store && (
+              <>
+                <span className="id">{store.storeId}</span>
+                <StatusChip status={store.status} />
+              </>
+            )}
+            <Button variant="primary" icon={CircleCheck} loading={loading} onClick={handleSubmit}>
+              {isEdit ? "Save changes" : "Create site"}
+            </Button>
+          </>
+        }
+      />
 
-      <div className="mb-6 flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-white mb-1" style={{ fontFamily: "var(--font-display)" }}>
-            {isEdit ? store!.name : "New Site"}
-          </h1>
-          <p className="text-sm text-gray-500">
-            {isEdit
-              ? "Edit every detail of this site in one place."
-              : "Create a new site. Only basic identity is required — everything else can be filled in now or later."}
-          </p>
-        </div>
-        {isEdit && store && (
-          <span className={getStatusBadgeClass(store.status)}>{formatStatus(store.status)}</span>
-        )}
-      </div>
+      <div style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
+        <nav aria-label="Sections" className="hidden lg:block" style={{ width: 200, flex: "none", position: "sticky", top: 88 }}>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+            {SECTIONS.filter(sectionVisible).map((s) => (
+              <li key={s.id}>
+                <a href={`#${s.id}`} className="t-sm soft" style={{ display: "block", padding: "8px 10px", borderRadius: 8 }}>
+                  {s.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
 
-      {/* ─── Identity & Location ─────────────────────────────── */}
-      <Section title="Identity & Location">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-          <div>
-            <label className="input-label">Store ID</label>
-            <input
-              className="input-field uppercase font-mono"
-              style={{ fontFamily: "var(--font-mono)" }}
-              placeholder="e.g., BLR-CAFE-05"
-              value={form.storeId}
-              onChange={(e) => updateField("storeId", e.target.value.toUpperCase())}
-              required
-            />
-          </div>
-          <div>
-            <label className="input-label">Store Name</label>
-            <input
-              className="input-field"
-              placeholder="e.g., Indiranagar 100ft Rd"
-              value={form.name}
-              onChange={(e) => updateField("name", e.target.value)}
-              required
-            />
-          </div>
-        </div>
+        <div style={{ flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column", gap: 20 }}>
+          {/* Identity & location */}
+          <section id="sec-identity" style={{ scrollMarginTop: 88 }}>
+            <Card title="Identity & location">
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16 }}>
+                <TextInput
+                  id="se-storeId"
+                  label="Store ID"
+                  required
+                  mono
+                  uppercase
+                  placeholder="e.g., BLR-CAFE-05"
+                  value={form.storeId}
+                  onChange={(v) => updateField("storeId", v.toUpperCase())}
+                />
+                <TextInput
+                  id="se-name"
+                  label="Store name"
+                  required
+                  placeholder="e.g., Indiranagar 100ft Rd"
+                  value={form.name}
+                  onChange={(v) => updateField("name", v)}
+                />
+              </div>
+              <div style={{ ...FIELD_GRID, marginTop: 16 }}>
+                <SelectField id="se-region" label="Region" value={form.region} options={REGIONS} onChange={(v) => updateField("region", v)} />
+                <SelectField id="se-asset" label="Asset type" value={form.assetType} options={ASSET_TYPES} onChange={(v) => updateField("assetType", v)} />
+                <SelectField id="se-concept" label="Store concept" value={form.storeConcept} options={STORE_CONCEPTS} onChange={(v) => updateField("storeConcept", v)} />
+                <TextInput id="se-bd" label="BD manager" placeholder="Deal owner" value={form.bdManager} onChange={(v) => updateField("bdManager", v)} />
+                <SelectField
+                  id="se-new"
+                  label="Relocation or new"
+                  value={form.relocationOrNew}
+                  options={[
+                    { value: "New", label: "New" },
+                    { value: "Relocation", label: "Relocation" },
+                  ]}
+                  onChange={(v) => updateField("relocationOrNew", v)}
+                />
+              </div>
+              <div style={{ marginTop: 16 }}>
+                <TextInput
+                  id="se-address"
+                  label="Address"
+                  required
+                  placeholder="Full street address"
+                  value={form.address}
+                  onChange={(v) => updateField("address", v)}
+                />
+              </div>
+              <div style={{ ...FIELD_GRID, marginTop: 16 }}>
+                <TextInput id="se-city" label="City" required value={form.city} onChange={(v) => updateField("city", v)} />
+                <TextInput id="se-state" label="State" required value={form.state} onChange={(v) => updateField("state", v)} />
+                <TextInput id="se-pincode" label="Pincode" required value={form.pincode} onChange={(v) => updateField("pincode", v)} />
+                <TextInput id="se-carpet" label="Carpet area (sq ft)" type="number" value={form.carpetArea} onChange={(v) => updateField("carpetArea", v)} />
+                <TextInput id="se-covers" label="Covers" type="number" value={form.covers} onChange={(v) => updateField("covers", v)} />
+              </div>
+            </Card>
+          </section>
 
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
-          <div>
-            <label className="input-label">Region</label>
-            <select
-              className="input-field"
-              value={form.region}
-              onChange={(e) => updateField("region", e.target.value)}
-            >
-              <option value="">—</option>
-              {REGIONS.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="input-label">Asset Type</label>
-            <select
-              className="input-field"
-              value={form.assetType}
-              onChange={(e) => updateField("assetType", e.target.value)}
-            >
-              <option value="">—</option>
-              {ASSET_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="input-label">Store Concept</label>
-            <select
-              className="input-field"
-              value={form.storeConcept}
-              onChange={(e) => updateField("storeConcept", e.target.value)}
-            >
-              <option value="">—</option>
-              {STORE_CONCEPTS.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="input-label">BD Manager</label>
-            <input
-              className="input-field"
-              placeholder="Deal owner"
-              value={form.bdManager}
-              onChange={(e) => updateField("bdManager", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="input-label">Relocation / New</label>
-            <select
-              className="input-field"
-              value={form.relocationOrNew}
-              onChange={(e) => updateField("relocationOrNew", e.target.value)}
-            >
-              <option value="">—</option>
-              <option value="New">New</option>
-              <option value="Relocation">Relocation</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="mb-4">
-          <label className="input-label">Address</label>
-          <input
-            className="input-field"
-            placeholder="Full street address"
-            value={form.address}
-            onChange={(e) => updateField("address", e.target.value)}
-            required
-          />
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-          <div>
-            <label className="input-label">City</label>
-            <input
-              className="input-field"
-              value={form.city}
-              onChange={(e) => updateField("city", e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label className="input-label">State</label>
-            <input
-              className="input-field"
-              value={form.state}
-              onChange={(e) => updateField("state", e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label className="input-label">Pincode</label>
-            <input
-              className="input-field"
-              value={form.pincode}
-              onChange={(e) => updateField("pincode", e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label className="input-label">Carpet Area (sqft)</label>
-            <input
-              type="number"
-              className="input-field"
-              value={form.carpetArea}
-              onChange={(e) => updateField("carpetArea", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="input-label">Covers</label>
-            <input
-              type="number"
-              className="input-field"
-              value={form.covers}
-              onChange={(e) => updateField("covers", e.target.value)}
-            />
-          </div>
-        </div>
-      </Section>
-
-      {/* ─── Pipeline Status + Stage Actions (edit mode only) ─── */}
-      {isEdit && store && (
-        <Section title="Pipeline Status">
-          {store.status === "DROPPED" ? (
-            <div className="flex items-center gap-2 text-sm text-gray-400 bg-white/5 border border-white/5 rounded-xl p-4">
-              <AlertTriangle className="w-4 h-4 text-gray-500 shrink-0" />
-              Dropped on {formatIST(store.droppedDate || "")} — {store.droppedReason || "No reason recorded."}
-            </div>
-          ) : (
-            <>
-              <StatusStepper currentIdx={statusIdx} />
-
-              <div className="mt-4 flex items-center gap-3 flex-wrap">
-                {store.status === "SAM_APPROVED" ? (
-                  <button className="btn-primary" onClick={handleSignAgreement} disabled={loading}>
-                    Sign Agreement & Generate Tasks
-                  </button>
-                ) : NEXT_STATUS[store.status] ? (
-                  <button className="btn-primary" onClick={handleAdvance} disabled={loading}>
-                    Advance to {formatStatus(NEXT_STATUS[store.status])}
-                  </button>
+          {/* Stage (edit only) */}
+          {isEdit && store && (
+            <section id="sec-stage" style={{ scrollMarginTop: 88 }}>
+              <Card title="Stage">
+                {store.status === "DROPPED" ? (
+                  <div style={{ background: "var(--st-drop-soft)", borderRadius: 10, padding: "12px 16px", color: "var(--ink)" }}>
+                    <AlertTriangle aria-hidden="true" style={{ width: 16, height: 16, display: "inline", marginRight: 6, verticalAlign: "-3px" }} />
+                    Dropped {store.droppedDate ? formatIST(store.droppedDate) : ""} · {store.droppedReason ? `\u201C${store.droppedReason}\u201D` : "No reason recorded."}
+                  </div>
                 ) : (
-                  <p className="text-xs text-gray-500">
-                    Status now progresses automatically as department tasks are completed.
-                  </p>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                    <StageStepper status={store.status} />
+                    {store.status === "SAM_APPROVED" && (
+                      <Banner tone="info">
+                        Signing the agreement creates the department tasks with deadlines from the standards. A target opening date is required first.
+                      </Banner>
+                    )}
+                    <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                      {store.status === "SAM_APPROVED" ? (
+                        <Button variant="primary" loading={loading} onClick={handleSignAgreement}>
+                          Sign agreement and create tasks
+                        </Button>
+                      ) : NEXT_STATUS[store.status] ? (
+                        <Button variant="primary" loading={loading} onClick={handleAdvance}>
+                          Advance to {formatStatus(NEXT_STATUS[store.status])}
+                        </Button>
+                      ) : (
+                        <p className="t-sm muted" style={{ margin: 0 }}>
+                          After handover the stage moves on its own as tasks finish.
+                        </p>
+                      )}
+                    </div>
+
+                    {showDropForm ? (
+                      <div style={{ border: "1px solid var(--late)", background: "var(--late-soft)", borderRadius: 12, padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
+                        <TextInput id="se-drop-date" label="Dropped on" type="date" value={dropForm.date} onChange={(v) => setDropForm((d) => ({ ...d, date: v }))} />
+                        <Field label="Reason" htmlFor="se-drop-reason" required>
+                          <Textarea id="se-drop-reason" value={dropForm.reason} onChange={(e) => setDropForm((d) => ({ ...d, reason: e.target.value }))} />
+                        </Field>
+                        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                          <Button variant="secondary" onClick={() => setShowDropForm(false)} disabled={loading}>
+                            Cancel
+                          </Button>
+                          <Button variant="danger" loading={loading} onClick={handleMarkDropped}>
+                            Confirm drop
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div>
+                        <Button variant="danger-outline" icon={AlertTriangle} onClick={() => setShowDropForm(true)}>
+                          Mark as dropped
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </Card>
+            </section>
+          )}
+
+          {/* BD funnel */}
+          <section id="sec-funnel" style={{ scrollMarginTop: 88 }}>
+            <Card title="BD funnel dates">
+              <p className="t-sm muted" style={{ margin: "-8px 0 16px" }}>Prospecting through to SAM approval.</p>
+              <SubGroup label="Prospecting">
+                <DateGrid fields={PROSPECTING_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
+              </SubGroup>
+              <SubGroup label="Layout & negotiation">
+                <DateGrid fields={LAYOUT_NEGOTIATION_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
+              </SubGroup>
+              <SubGroup label="SAM">
+                <DateGrid fields={SAM_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
+              </SubGroup>
+              <SubGroup label="Agreement prep" last>
+                <DateGrid fields={AGREEMENT_PREP_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
+              </SubGroup>
+            </Card>
+          </section>
+
+          {/* Agreement */}
+          <section id="sec-agreement" style={{ scrollMarginTop: 88 }}>
+            <Card title="Agreement & registration">
+              <DateGrid fields={AGREEMENT_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
+              <div style={{ marginTop: 16, maxWidth: 320 }}>
+                <SelectField
+                  id="se-registration"
+                  label="Agreement registration"
+                  value={form.bdPipeline.agreementRegistration}
+                  options={[
+                    { value: "Yes", label: "Yes" },
+                    { value: "No", label: "No" },
+                    { value: "Notarized", label: "Notarized" },
+                  ]}
+                  onChange={(v) => updateBdField("agreementRegistration", v)}
+                />
+              </div>
+            </Card>
+          </section>
+
+          {/* Construction & opening */}
+          <section id="sec-construction" style={{ scrollMarginTop: 88 }}>
+            <Card title="Construction & opening">
+              <DateGrid fields={CONSTRUCTION_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
+              <div style={{ ...FIELD_GRID, marginTop: 16 }}>
+                <TextInput
+                  id="se-target"
+                  label="Target opening date"
+                  type="date"
+                  hint="Needed before signing the agreement"
+                  value={form.targetDoo}
+                  onChange={(v) => updateField("targetDoo", v)}
+                />
+                {isEdit && store && (
+                  <Field label="Projected opening" htmlFor="se-projected" hint="Worked out from task dates">
+                    <Input id="se-projected" readOnly mono value={formatIST(store.actualProjectedDoo)} />
+                  </Field>
                 )}
               </div>
+            </Card>
+          </section>
 
-              {showDropForm ? (
-                <div className="mt-4 p-4 rounded-xl border border-red-500/20 bg-red-500/5 space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="input-label">Dropped Date</label>
-                      <input
-                        type="date"
-                        className="input-field"
-                        value={dropForm.date}
-                        onChange={(e) => setDropForm((d) => ({ ...d, date: e.target.value }))}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="input-label">Reason</label>
-                    <textarea
-                      className="input-field"
-                      value={dropForm.reason}
-                      onChange={(e) => setDropForm((d) => ({ ...d, reason: e.target.value }))}
-                    />
-                  </div>
-                  <div className="flex gap-3">
-                    <button className="btn-ghost flex-1" onClick={() => setShowDropForm(false)}>
-                      Cancel
-                    </button>
-                    <button
-                      className="btn-primary flex-1 bg-gradient-to-r from-red-600 to-red-500"
-                      onClick={handleMarkDropped}
-                      disabled={loading}
-                    >
-                      Confirm Drop
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  className="text-xs text-red-400 hover:text-red-300 mt-4 flex items-center gap-1.5"
-                  onClick={() => setShowDropForm(true)}
-                >
-                  <AlertTriangle className="w-3.5 h-3.5" /> Mark as Dropped
-                </button>
+          {/* Docket */}
+          <section id="sec-docket" style={{ scrollMarginTop: 88 }}>
+            <Card title="NSO docket">
+              <p className="t-sm muted" style={{ margin: "-8px 0 14px" }}>Site assessment PDF, visible to all departments.</p>
+              {isEdit && store?.nsoDocketUrl && (
+                <a href={store.nsoDocketUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm" style={{ marginBottom: 12 }}>
+                  <FileText aria-hidden="true" />
+                  View current docket
+                </a>
               )}
-            </>
+              <label
+                htmlFor="site-docket"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 12,
+                  border: "1px dashed var(--line-2)",
+                  borderRadius: 10,
+                  padding: "16px 18px",
+                  background: "var(--surface-2)",
+                  cursor: "pointer",
+                  color: "var(--ink-2)",
+                }}
+              >
+                <Upload aria-hidden="true" style={{ width: 18, height: 18, flex: "none" }} />
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: "block", fontWeight: 600, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {docketFile ? docketFile.name : "Choose the site assessment PDF"}
+                  </span>
+                  <span className="t-xs muted">PDF only. All departments can view it.</span>
+                </span>
+              </label>
+              <input
+                id="site-docket"
+                type="file"
+                accept="application/pdf"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  if (file && file.type !== "application/pdf") {
+                    setError("NSO docket must be a PDF file.");
+                    return;
+                  }
+                  setError("");
+                  setDocketFile(file);
+                }}
+              />
+            </Card>
+          </section>
+
+          {/* Remarks */}
+          <section id="sec-remarks" style={{ scrollMarginTop: 88 }}>
+            <Card title="Rental & remarks">
+              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                <Field label="Rental notes" htmlFor="se-rental">
+                  <Textarea id="se-rental" rows={2} placeholder="e.g., MG 2,00,000 + Taxes, 15% escalation every 3 years" value={form.rentalNotes} onChange={(e) => updateField("rentalNotes", e.target.value)} />
+                </Field>
+                <div style={{ maxWidth: 320 }}>
+                  <TextInput id="se-ads" label="SAM ADS (avg. daily sales)" placeholder="e.g., 72,375" value={form.samAds} onChange={(v) => updateField("samAds", v)} />
+                </div>
+                <Field label="Remark" htmlFor="se-remark">
+                  <Textarea id="se-remark" rows={2} value={form.remark} onChange={(e) => updateField("remark", e.target.value)} />
+                </Field>
+              </div>
+            </Card>
+          </section>
+
+          {/* Danger zone */}
+          {isEdit && isAdmin && store && (
+            <section id="sec-danger" style={{ scrollMarginTop: 88 }}>
+              <Card title="Danger zone" style={{ borderColor: "var(--late)" }}>
+                <p className="t-sm soft" style={{ margin: "-8px 0 14px" }}>
+                  Deleting removes this site, its tasks, its snag history and its NSO docket. This can&apos;t be undone.
+                </p>
+                <Button variant="danger-outline" icon={Trash2} onClick={() => setDeleteOpen(true)} disabled={loading}>
+                  Delete this site
+                </Button>
+              </Card>
+            </section>
           )}
-        </Section>
-      )}
 
-      {/* ─── BD Funnel Timeline ─────────────────────────────────── */}
-      <Section title="BD Funnel Timeline" subtitle="Prospecting through to SAM approval.">
-        <SubGroup label="Prospecting">
-          <DateFieldGrid fields={PROSPECTING_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
-        </SubGroup>
-        <SubGroup label="Layout & Negotiation">
-          <DateFieldGrid fields={LAYOUT_NEGOTIATION_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
-        </SubGroup>
-        <SubGroup label="SAM">
-          <DateFieldGrid fields={SAM_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
-        </SubGroup>
-        <SubGroup label="Agreement Prep" last>
-          <DateFieldGrid fields={AGREEMENT_PREP_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
-        </SubGroup>
-      </Section>
-
-      {/* ─── Agreement & Registration ───────────────────────────── */}
-      <Section title="Agreement & Registration">
-        <DateFieldGrid fields={AGREEMENT_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
-        <div className="mt-4 max-w-xs">
-          <label className="input-label">Agreement Registration</label>
-          <select
-            className="input-field"
-            value={form.bdPipeline.agreementRegistration}
-            onChange={(e) => updateBdField("agreementRegistration", e.target.value)}
-          >
-            <option value="">—</option>
-            <option value="Yes">Yes</option>
-            <option value="No">No</option>
-            <option value="Notarized">Notarized</option>
-          </select>
-        </div>
-      </Section>
-
-      {/* ─── Construction & Handover ────────────────────────────── */}
-      <Section title="Construction & Handover">
-        <DateFieldGrid fields={CONSTRUCTION_FIELDS} values={form.bdPipeline} onChange={updateBdField} />
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-          <div>
-            <label className="input-label">Target Opening Date (Tentative)</label>
-            <input
-              type="date"
-              className="input-field"
-              value={form.targetDoo}
-              onChange={(e) => updateField("targetDoo", e.target.value)}
-            />
-          </div>
-          {isEdit && store && (
-            <div>
-              <label className="input-label">Projected Opening (computed)</label>
-              <div className="input-field flex items-center text-gray-400" style={{ fontFamily: "var(--font-mono)" }}>
-                {formatIST(store.actualProjectedDoo)}
+          {/* Footer */}
+          <Card>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
+              <div style={{ minWidth: 0 }}>
+                {error ? (
+                  <p role="alert" className="t-sm" style={{ margin: 0, color: "var(--late)", fontWeight: 500 }}>
+                    {error}
+                  </p>
+                ) : saved ? (
+                  <p className="t-sm" style={{ margin: 0, color: "var(--ok)", display: "flex", alignItems: "center", gap: 6 }}>
+                    <CircleCheck aria-hidden="true" style={{ width: 16, height: 16 }} />
+                    Changes saved.
+                  </p>
+                ) : (
+                  <p className="t-sm muted" style={{ margin: 0 }}>Fields marked * are required.</p>
+                )}
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <Button as="link" to={backTo} variant="secondary">
+                  Cancel
+                </Button>
+                <Button variant="primary" loading={loading} onClick={handleSubmit}>
+                  {isEdit ? "Save changes" : "Create site"}
+                </Button>
               </div>
             </div>
-          )}
+          </Card>
         </div>
-      </Section>
-
-      {/* ─── NSO Docket ──────────────────────────────────────────── */}
-      <Section title="NSO Docket" subtitle="Site assessment PDF, visible to all departments.">
-        {isEdit && store?.nsoDocketUrl && (
-          <a
-            href={store.nsoDocketUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-ghost inline-flex items-center gap-2 text-xs mb-3"
-          >
-            <FileText className="w-3.5 h-3.5" /> View Current Docket
-          </a>
-        )}
-        <label
-          htmlFor="site-docket"
-          className="input-field flex items-center gap-2 cursor-pointer text-gray-400 hover:text-white transition-colors"
-        >
-          <Upload className="w-4 h-4 shrink-0" />
-          {docketFile ? (
-            <span className="text-white truncate">{docketFile.name}</span>
-          ) : (
-            <span>{isEdit && store?.nsoDocketUrl ? "Choose a replacement PDF…" : "Choose the NSO docket PDF…"}</span>
-          )}
-        </label>
-        <input
-          id="site-docket"
-          type="file"
-          accept="application/pdf"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0] || null;
-            if (file && file.type !== "application/pdf") {
-              setError("NSO docket must be a PDF file.");
-              return;
-            }
-            setError("");
-            setDocketFile(file);
-          }}
-        />
-      </Section>
-
-      {/* ─── Rental & Remarks ────────────────────────────────────── */}
-      <Section title="Rental & Remarks">
-        <div className="grid grid-cols-1 gap-4">
-          <div>
-            <label className="input-label">Rental Notes</label>
-            <textarea
-              className="input-field"
-              rows={2}
-              placeholder="e.g., MG 2,00,000 + Taxes, 15% escalation every 3 years..."
-              value={form.rentalNotes}
-              onChange={(e) => updateField("rentalNotes", e.target.value)}
-            />
-          </div>
-          <div className="max-w-xs">
-            <label className="input-label">SAM ADS (Avg. Daily Sales)</label>
-            <input
-              className="input-field"
-              placeholder="e.g., 72,375"
-              value={form.samAds}
-              onChange={(e) => updateField("samAds", e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="input-label">Remark</label>
-            <textarea
-              className="input-field"
-              rows={2}
-              value={form.remark}
-              onChange={(e) => updateField("remark", e.target.value)}
-            />
-          </div>
-        </div>
-      </Section>
-
-      {/* ─── Danger Zone ─────────────────────────────────────────── */}
-      {isEdit && isAdmin && store && (
-        <Section title="Danger Zone">
-          <button
-            onClick={handleDelete}
-            disabled={loading}
-            className="btn-ghost text-red-400 hover:text-red-300 flex items-center gap-2"
-          >
-            <Trash2 className="w-4 h-4" /> Delete This Site Permanently
-          </button>
-        </Section>
-      )}
-
-      {/* ─── Save Bar ────────────────────────────────────────────── */}
-      <div className="glass-card p-6 flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          {error && <p className="text-sm text-red-400">{error}</p>}
-          {saved && !error && (
-            <p className="text-sm text-emerald-400 flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4" /> Changes saved.
-            </p>
-          )}
-        </div>
-        <button className="btn-primary px-8 flex items-center gap-2" onClick={handleSubmit} disabled={loading}>
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-          {isEdit ? "Save Changes" : "Create Site"}
-        </button>
       </div>
+
+      {isEdit && store && (
+        <ConfirmDialog
+          open={deleteOpen}
+          title={`Delete ${store.name}?`}
+          body={`Permanently delete ${store.name} (${store.storeId})? This removes all its tasks, snag history and the NSO docket. This cannot be undone.`}
+          confirmLabel="Delete site"
+          tone="danger"
+          requireText={store.storeId}
+          busy={loading}
+          onConfirm={handleDelete}
+          onCancel={() => setDeleteOpen(false)}
+        />
+      )}
     </div>
   );
 }
 
-// ─── Local presentational helpers ──────────────────────────────────
-function Section({
-  title,
-  subtitle,
-  children,
+// ─── Local helpers ──────────────────────────────────────────────────
+function TextInput({
+  id,
+  label,
+  value,
+  onChange,
+  required,
+  placeholder,
+  type = "text",
+  mono,
+  uppercase,
+  hint,
 }: {
-  title: string;
-  subtitle?: string;
-  children: React.ReactNode;
+  id: string;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  required?: boolean;
+  placeholder?: string;
+  type?: string;
+  mono?: boolean;
+  uppercase?: boolean;
+  hint?: string;
 }) {
   return (
-    <div className="glass-card-static p-6 mb-6">
-      <h2 className="text-sm font-bold text-white mb-1" style={{ fontFamily: "var(--font-display)" }}>
-        {title}
-      </h2>
-      <p className="text-xs text-gray-500 mb-4">{subtitle || " "}</p>
-      {children}
-    </div>
+    <Field label={label} htmlFor={id} required={required} hint={hint}>
+      <Input
+        id={id}
+        type={type}
+        value={value}
+        placeholder={placeholder}
+        mono={mono}
+        style={uppercase ? { textTransform: "uppercase" } : undefined}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </Field>
+  );
+}
+
+function SelectField({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  options: (string | { value: string; label: string })[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <Field label={label} htmlFor={id}>
+      <Select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">—</option>
+        {options.map((o) => {
+          const opt = typeof o === "string" ? { value: o, label: o } : o;
+          return (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          );
+        })}
+      </Select>
+    </Field>
   );
 }
 
 function SubGroup({ label, last, children }: { label: string; last?: boolean; children: React.ReactNode }) {
   return (
-    <div className={last ? "" : "mb-5 pb-5 border-b border-white/5"}>
-      <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-2.5">{label}</p>
+    <div style={{ paddingBottom: last ? 0 : 18, marginBottom: last ? 0 : 18, borderBottom: last ? "none" : "1px solid var(--line)" }}>
+      <p className="t-over" style={{ margin: "0 0 10px" }}>{label}</p>
       {children}
     </div>
   );
 }
 
-function DateFieldGrid({
+function DateGrid({
   fields,
   values,
   onChange,
@@ -867,51 +846,9 @@ function DateFieldGrid({
   onChange: (key: string, value: string) => void;
 }) {
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 16 }}>
       {fields.map(([key, label]) => (
-        <div key={key}>
-          <label className="input-label">{label}</label>
-          <input
-            type="date"
-            className="input-field"
-            value={values[key] || ""}
-            onChange={(e) => onChange(key, e.target.value)}
-          />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function StatusStepper({ currentIdx }: { currentIdx: number }) {
-  return (
-    <div className="flex items-center overflow-x-auto pb-2 -mx-1 px-1">
-      {STATUS_FLOW.map((s, i) => (
-        <div key={s} className="flex items-center shrink-0">
-          <div className="flex flex-col items-center gap-1.5">
-            <div
-              className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold border shrink-0 ${
-                i < currentIdx
-                  ? "bg-indigo-500/10 border-indigo-500/30 text-indigo-400"
-                  : i === currentIdx
-                  ? "text-white bg-gradient-to-r from-indigo-500 to-violet-500 border-transparent"
-                  : "text-gray-500 bg-white/5 border-white/5"
-              }`}
-            >
-              {i < currentIdx ? <CheckCircle2 className="w-3.5 h-3.5" /> : i + 1}
-            </div>
-            <span
-              className={`text-[9px] text-center w-16 leading-tight ${
-                i === currentIdx ? "text-white font-semibold" : "text-gray-600"
-              }`}
-            >
-              {formatStatus(s)}
-            </span>
-          </div>
-          {i < STATUS_FLOW.length - 1 && (
-            <div className={`h-[2px] w-6 md:w-10 mx-1 mb-4 shrink-0 ${i < currentIdx ? "bg-indigo-500" : "bg-white/5"}`} />
-          )}
-        </div>
+        <TextInput key={key} id={`se-${key}`} label={label} type="date" value={values[key] || ""} onChange={(v) => onChange(key, v)} />
       ))}
     </div>
   );

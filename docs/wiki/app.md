@@ -13,7 +13,7 @@ NSO Tracker is an **internal Third Wave Coffee tool** for opening new stores (NS
 7. Each department updates or completes only its own tasks. Every date change needs a reason and is saved in the snag ledger.
 8. The projected opening date and store status update themselves as tasks move, up to Handover Ready and Opened.
 9. Opened and dropped stores are locked against further changes.
-10. Analytics shows department delays, and admins manage users, permissions, standard timelines and deletions in the Editing area.
+10. Analytics shows department delays, and admins manage users, permissions, standard timelines and deletions in the Admin area (the sidebar item called "Admin"; the route is still `/dashboard/editing`).
 
 ## Store lifecycle
 

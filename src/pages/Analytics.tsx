@@ -1,223 +1,209 @@
+import { useState } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { useAuth } from "../lib/auth-context";
-import { AlertTriangle, Activity, Award, Clock } from "lucide-react";
-import { getStatusBucket, STATUS_BUCKET_LABELS, STATUS_BUCKET_COLORS, type StatusBucket } from "../lib/utils";
+import { formatDepartment, getStatusBucket, STATUS_BUCKET_COLORS, STATUS_BUCKET_LABELS, type StatusBucket } from "../lib/utils";
+import { PageHeader } from "../components/ui/PageHeader";
+import { PageSkeleton } from "../components/ui/PageSkeleton";
+import { Card } from "../components/ui/Card";
+import { Segmented } from "../components/ui/Segmented";
 
 const BUCKET_ORDER: StatusBucket[] = ["PIPELINE", "ACTIVE", "HANDOVER_READY", "OPENED", "DROPPED"];
-const DONUT_CIRCUMFERENCE = 251.2; // 2 * PI * r(40)
+
+type View = "charts" | "tables";
+
+function Kpi({ label, value, line, color }: { label: string; value: React.ReactNode; line: string; color?: string }) {
+  return (
+    <div className="card" style={{ padding: 20 }}>
+      <div className="t-over">{label}</div>
+      <div
+        className="display text-[32px] md:text-[44px]"
+        style={{ lineHeight: "44px", marginTop: 10, color: color ?? "var(--ink)", fontVariantNumeric: "tabular-nums" }}
+      >
+        {value}
+      </div>
+      <div className="t-sm muted" style={{ marginTop: 6 }}>
+        {line}
+      </div>
+    </div>
+  );
+}
 
 export default function Analytics() {
   const { token } = useAuth();
   const stores = useQuery(api.stores.listStores, token ? { token } : "skip");
+  const [view, setView] = useState<View>("charts");
 
   if (stores === undefined) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+      <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+        <PageHeader title="Analytics" />
+        <PageSkeleton variant="page" />
       </div>
     );
   }
 
   const totalStores = stores.length;
-
-  const bucketCounts: Record<StatusBucket, number> = {
-    PIPELINE: 0,
-    ACTIVE: 0,
-    HANDOVER_READY: 0,
-    OPENED: 0,
-    DROPPED: 0,
-  };
-  for (const s of stores) {
-    bucketCounts[getStatusBucket(s.status)]++;
-  }
+  const bucketCounts: Record<StatusBucket, number> = { PIPELINE: 0, ACTIVE: 0, HANDOVER_READY: 0, OPENED: 0, DROPPED: 0 };
+  for (const s of stores) bucketCounts[getStatusBucket(s.status)]++;
 
   const openedStores = bucketCounts.OPENED;
   const activeStores = bucketCounts.ACTIVE;
-
   const totalSnags = stores.reduce((sum, s) => sum + s.snags, 0);
   const criticalSnags = stores.reduce((sum, s) => sum + s.criticalSnags, 0);
-
-  // Compute average variance across sites actively under construction
   const underConstruction = stores.filter((s) => s.status === "UNDER_CONSTRUCTION" && s.varianceDays > 0);
   const avgDelay =
     underConstruction.length > 0
       ? Math.round(underConstruction.reduce((sum, s) => sum + s.varianceDays, 0) / underConstruction.length)
       : 0;
+  const openedShare = totalStores > 0 ? Math.round((openedStores / totalStores) * 100) : 0;
 
   return (
-    <div>
-      {/* Page Header */}
-      <div className="mb-8 animate-in">
-        <h1
-          className="text-2xl font-bold text-white mb-1"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          NSO Analytics Engine
-        </h1>
-        <p className="text-sm text-gray-500">
-          Executive performance summary, department cycle times, and risk analytics.
-        </p>
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      <PageHeader
+        title="Analytics"
+        subtitle="Where openings slip, and which teams own the delays."
+        actions={
+          <div className="[&_.seg_button]:min-w-[80px]">
+            <Segmented<View>
+              label="View"
+              options={[
+                { value: "charts", label: "Charts" },
+                { value: "tables", label: "Tables" },
+              ]}
+              value={view}
+              onChange={setView}
+            />
+          </div>
+        }
+      />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Kpi label="Sites tracked" value={totalStores} line={`${openedStores} opened · ${activeStores} in active build`} />
+        <Kpi label="Snags" value={totalSnags} color="var(--late)" line={`${criticalSnags} critical · move an opening date`} />
+        <Kpi
+          label="Avg delay"
+          value={`+${avgDelay} days`}
+          color="var(--risk)"
+          line="Late sites under construction"
+        />
+        <Kpi label="Opened share" value={`${openedShare}%`} line={`${openedStores} of ${totalStores} tracked sites`} />
       </div>
 
-      {/* KPI Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <div className="glass-card p-5 animate-in animate-in-delay-1">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] text-indigo-400 font-bold uppercase tracking-wider">NSO Velocity</span>
-            <Activity className="w-4 h-4 text-indigo-400" />
-          </div>
-          <p className="text-3xl font-bold text-white" style={{ fontFamily: "var(--font-display)" }}>
-            {totalStores} <span className="text-xs text-gray-500 font-normal">Active Sites</span>
-          </p>
-          <div className="text-[10px] text-gray-600 mt-2 flex gap-2">
-            <span>{openedStores} Opened</span>
-            <span>•</span>
-            <span>{activeStores} Active Build</span>
-          </div>
+      <div className="flex flex-wrap gap-6 items-start">
+        <div style={{ flex: "3 1 520px", minWidth: 0 }}>
+          <DepartmentSnagCard view={view} />
         </div>
 
-        <div className="glass-card p-5 animate-in animate-in-delay-2">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] text-red-400 font-bold uppercase tracking-wider">Slippages & Snags</span>
-            <AlertTriangle className="w-4 h-4 text-red-400" />
-          </div>
-          <p className="text-3xl font-bold text-red-400" style={{ fontFamily: "var(--font-display)" }}>
-            {totalSnags} <span className="text-xs text-gray-500 font-normal">Total Snags</span>
-          </p>
-          <div className="text-[10px] text-gray-600 mt-2 flex gap-2">
-            <span className="text-red-400/80 font-medium">{criticalSnags} Critical (DOO Impact)</span>
-          </div>
-        </div>
-
-        <div className="glass-card p-5 animate-in animate-in-delay-3">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">Avg Variance</span>
-            <Clock className="w-4 h-4 text-amber-400" />
-          </div>
-          <p className="text-3xl font-bold text-amber-400" style={{ fontFamily: "var(--font-display)" }}>
-            +{avgDelay} <span className="text-xs text-gray-500 font-normal">Days</span>
-          </p>
-          <div className="text-[10px] text-gray-600 mt-2">
-            Across sites under construction.
-          </div>
-        </div>
-
-        <div className="glass-card p-5 animate-in animate-in-delay-4">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider">Handover Quality</span>
-            <Award className="w-4 h-4 text-emerald-400" />
-          </div>
-          <p className="text-3xl font-bold text-emerald-400" style={{ fontFamily: "var(--font-display)" }}>
-            {openedStores > 0 ? Math.round((openedStores / totalStores) * 100) : 0}%
-          </p>
-          <div className="text-[10px] text-gray-600 mt-2">
-            Opening completion efficiency.
-          </div>
-        </div>
-      </div>
-
-      {/* Main Charts Area */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        {/* Department Performance Chart */}
-        <div className="glass-card-static p-6 flex flex-col justify-between animate-in animate-in-delay-4">
-          <div>
-            <h2 className="text-sm font-bold text-white mb-1" style={{ fontFamily: "var(--font-display)" }}>
-              Departmental Snag Frequencies
-            </h2>
-            <p className="text-xs text-gray-500 mb-6">Distribution of timeline slippages categorized by workflow owner.</p>
-          </div>
-
-          <DepartmentSnagMetrics />
-        </div>
-
-        {/* Store Intake Velocity Chart */}
-        <div className="glass-card-static p-6 flex flex-col justify-between animate-in animate-in-delay-4">
-          <div>
-            <h2 className="text-sm font-bold text-white mb-1" style={{ fontFamily: "var(--font-display)" }}>
-              Pipeline Status Velocity
-            </h2>
-            <p className="text-xs text-gray-500 mb-6">Relative distribution of site statuses across the NSO tracking lifecycle.</p>
-          </div>
-
-          {/* Custom SVG Pie/Donut Chart — dynamically built from all 5 status buckets */}
-          <div className="flex flex-col sm:flex-row items-center justify-around gap-6 py-6">
-            <svg viewBox="0 0 100 100" className="w-44 h-44 transform -rotate-90 select-none">
-              {(() => {
-                let offset = 0;
-                return BUCKET_ORDER.map((bucket) => {
-                  const count = bucketCounts[bucket];
-                  const length = totalStores > 0 ? (count / totalStores) * DONUT_CIRCUMFERENCE : 0;
-                  const segment = (
-                    <circle
-                      key={bucket}
-                      cx="50"
-                      cy="50"
-                      r="40"
-                      fill="transparent"
-                      stroke={STATUS_BUCKET_COLORS[bucket]}
-                      strokeWidth="10"
-                      strokeDasharray={`${length} ${DONUT_CIRCUMFERENCE}`}
-                      strokeDashoffset={`-${offset}`}
-                    />
-                  );
-                  offset += length;
-                  return segment;
-                });
-              })()}
-              {/* Center hole for donut effect */}
-              <circle cx="50" cy="50" r="30" fill="var(--color-base-900)" />
-            </svg>
-
-            {/* Donut Legend */}
-            <div className="space-y-3.5 text-xs">
-              {BUCKET_ORDER.map((bucket) => (
-                <div key={bucket} className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: STATUS_BUCKET_COLORS[bucket] }} />
-                  <span className="text-gray-400 font-medium">{STATUS_BUCKET_LABELS[bucket]}:</span>
-                  <span className="text-white font-bold">{bucketCounts[bucket]}</span>
-                </div>
-              ))}
-            </div>
-          </div>
+        <div style={{ flex: "2 1 380px", minWidth: 0 }}>
+          <Card title="Sites by stage">
+            <StageSummary counts={bucketCounts} total={totalStores} />
+          </Card>
         </div>
       </div>
     </div>
   );
 }
 
-function DepartmentSnagMetrics() {
+function StageSummary({ counts, total }: { counts: Record<StatusBucket, number>; total: number }) {
+  const label = BUCKET_ORDER.map((b) => `${STATUS_BUCKET_LABELS[b]} ${counts[b]}`).join(", ");
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      <div
+        role="img"
+        aria-label={`Sites by stage: ${label}`}
+        style={{ display: "flex", gap: 2, height: 28, borderRadius: 4, overflow: "hidden" }}
+      >
+        {BUCKET_ORDER.filter((b) => counts[b] > 0).map((b) => (
+          <span key={b} style={{ flex: counts[b], background: STATUS_BUCKET_COLORS[b] }} />
+        ))}
+      </div>
+      <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+        {BUCKET_ORDER.map((b) => {
+          const pct = total > 0 ? Math.round((counts[b] / total) * 100) : 0;
+          return (
+            <li key={b} style={{ display: "grid", gridTemplateColumns: "12px minmax(0,1fr) auto 56px", alignItems: "center", gap: 10 }}>
+              <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: 3, background: STATUS_BUCKET_COLORS[b] }} />
+              <span className="t-sm">{STATUS_BUCKET_LABELS[b]}</span>
+              <span className="mono t-sm" style={{ fontWeight: 700 }}>{counts[b]}</span>
+              <span className="mono t-xs muted" style={{ textAlign: "right" }}>{pct}%</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function DepartmentSnagCard({ view }: { view: View }) {
   const { token } = useAuth();
   const metrics = useQuery(api.tasks.getDepartmentMetrics, token ? { token } : "skip");
 
-  if (metrics === undefined) {
-    return <div className="text-xs text-gray-500 py-12 text-center">Loading department metrics...</div>;
-  }
-
-  // Find max snag count to scale the bar chart
-  const maxSnags = Math.max(...metrics.map((m) => m.snags), 1);
-
   return (
-    <div className="space-y-4">
-      {metrics.map((m) => {
-        const percent = Math.round((m.snags / maxSnags) * 100);
+    <Card title="Snags by department">
+      {metrics === undefined ? (
+        <div className="t-sm muted" style={{ padding: "24px 0", textAlign: "center" }}>
+          Loading department metrics…
+        </div>
+      ) : view === "tables" ? (
+        <div className="tbl-box">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th scope="col">Department</th>
+                <th scope="col" className="num" style={{ textAlign: "right" }}>Snags</th>
+                <th scope="col" className="num" style={{ textAlign: "right" }}>Avg delay</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...metrics]
+                .sort((a, b) => b.snags - a.snags)
+                .map((m) => (
+                  <tr key={m.department}>
+                    <th scope="row" style={{ textAlign: "left", fontWeight: 600, color: "var(--ink)" }}>{formatDepartment(m.department)}</th>
+                    <td className="num">{m.snags}</td>
+                    <td className="num">+{m.avgDelay}d</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <DepartmentBars metrics={metrics} />
+      )}
+    </Card>
+  );
+}
+
+function DepartmentBars({ metrics }: { metrics: { department: string; snags: number; avgDelay: number }[] }) {
+  const sorted = [...metrics].sort((a, b) => b.snags - a.snags);
+  const max = Math.max(...sorted.map((m) => m.snags), 1);
+  return (
+    <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+      {sorted.map((m) => {
+        const text = `${m.snags} · avg +${m.avgDelay}d`;
+        const pct = (m.snags / max) * 100;
         return (
-          <div key={m.department} className="space-y-1.5">
-            <div className="flex justify-between text-xs">
-              <span className="font-semibold text-gray-300">{m.department}</span>
-              <span className="text-gray-500 font-mono">
-                {m.snags} Snags (Avg Delay: <span className={m.avgDelay > 0 ? "text-amber-400 font-bold" : "text-emerald-400"}>+{m.avgDelay}d</span>)
-              </span>
-            </div>
-            <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden flex items-center">
-              <div
-                className="bg-gradient-to-r from-violet-500 to-indigo-500 h-full rounded-full transition-all duration-500"
-                style={{ width: `${percent}%` }}
+          <li key={m.department} title={`${formatDepartment(m.department)}: ${text}`} style={{ display: "grid", gridTemplateColumns: "150px minmax(0,1fr) auto", gap: 12, alignItems: "center" }}>
+            <span className="t-sm" style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {formatDepartment(m.department)}
+            </span>
+            <span style={{ height: 14, borderBottom: "1px solid var(--line-2)", display: "block", position: "relative" }}>
+              <span
+                style={{
+                  display: "block",
+                  height: 14,
+                  width: `${pct}%`,
+                  minWidth: m.snags > 0 ? 4 : 0,
+                  background: "var(--viz-bar)",
+                  borderRadius: "0 4px 4px 0",
+                }}
               />
-            </div>
-          </div>
+            </span>
+            <span className="mono t-xs" style={{ whiteSpace: "nowrap", color: "var(--ink-2)" }}>{text}</span>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }

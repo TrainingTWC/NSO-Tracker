@@ -1,22 +1,18 @@
 import { useState } from "react";
 import { useQuery } from "convex/react";
+import { MapPin, Search } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import { useAuth } from "../lib/auth-context";
-import { formatStatus, getStatusBadgeClass, STATUS_BUCKET_LABELS, STATUS_BUCKET_COLORS } from "../lib/utils";
-import { useNavigate } from "react-router-dom";
-import { Search, MapPin, ExternalLink, AlertTriangle } from "lucide-react";
-
-// Geographic coordinates to map relative percentage coordinates for a premium customized India SVG overlay
-interface StorePin {
-  id: string;
-  name: string;
-  city: string;
-  status: string;
-  x: number; // Percent width of SVG
-  y: number; // Percent height of SVG
-  progress: number;
-  snags: number;
-}
+import { formatIST, formatStatus, getStatusPhase, STATUS_BUCKET_LABELS, getStatusBucket, STATUS_BUCKET_COLORS, type StatusBucket } from "../lib/utils";
+import { PageHeader } from "../components/ui/PageHeader";
+import { PageSkeleton } from "../components/ui/PageSkeleton";
+import { Button } from "../components/ui/Button";
+import { Card } from "../components/ui/Card";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Input, Select } from "../components/ui/Input";
+import { ProgressBar } from "../components/ui/ProgressBar";
+import { StatusChip } from "../components/ui/StatusChip";
+import { Tag } from "../components/ui/Tag";
 
 // Approximate coordinate mappings for major Indian hubs on our SVG projection
 const CITY_COORDINATES: Record<string, { x: number; y: number }> = {
@@ -36,31 +32,51 @@ const CITY_COORDINATES: Record<string, { x: number; y: number }> = {
   COIMBATORE: { x: 38, y: 80 },
 };
 
+
+const STATUS_OPTIONS = [
+  "PIPELINE",
+  "LOI_SIGNED",
+  "SAM_APPROVED",
+  "AGREEMENT_SIGNED",
+  "OPS_APPROVED",
+  "UNDER_CONSTRUCTION",
+  "HANDOVER_READY",
+  "OPENED",
+  "DROPPED",
+];
+
+// Pin colour follows the lifecycle phase (same tokens as the chips).
+const PHASE_VAR: Record<string, string> = {
+  deal: "var(--viz-deal)",
+  build: "var(--viz-build)",
+  ready: "var(--viz-ready)",
+  open: "var(--viz-open)",
+  drop: "var(--viz-drop)",
+};
+
 export default function MapView() {
   const { token } = useAuth();
   const stores = useQuery(api.stores.listStores, token ? { token } : "skip");
-  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
 
   if (stores === undefined) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+      <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+        <PageHeader title="Map" />
+        <PageSkeleton variant="detail" />
       </div>
     );
   }
 
-  // Map stores to Pins
-  const pins: StorePin[] = stores.map((s) => {
+  // Map stores to pins (same positions as before)
+  const pins = stores.map((s) => {
     const cityUpper = s.locationDetails.city.toUpperCase().trim();
-    // Default coordinates in center of India if city is unrecognized
     const coords = CITY_COORDINATES[cityUpper] || {
       x: 35 + (s.storeId.charCodeAt(0) % 20),
       y: 40 + (s.storeId.charCodeAt(1) % 25),
     };
-
     return {
       id: s._id,
       name: s.name,
@@ -68,314 +84,200 @@ export default function MapView() {
       status: s.status,
       x: coords.x,
       y: coords.y,
-      progress: s.totalTasks > 0 ? Math.round((s.completedTasks / s.totalTasks) * 100) : 0,
-      snags: s.snags,
     };
   });
 
-  // Filter Pins
+  const query = search.toLowerCase();
   const filteredPins = pins.filter((p) => {
-    const matchesSearch =
-      p.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.city.toLowerCase().includes(search.toLowerCase());
+    const matchesSearch = p.name.toLowerCase().includes(query) || p.city.toLowerCase().includes(query);
     const matchesFilter = statusFilter === "ALL" || p.status === statusFilter;
     return matchesSearch && matchesFilter;
   });
 
-  const selectedStore = stores.find((s) => s._id === selectedStoreId);
-  const selectedPin = filteredPins.find((p) => p.id === selectedStoreId);
-
-  const getPinColor = (status: string) => {
-    switch (status) {
-      case "PIPELINE":
-        return "#F59E0B"; // Amber
-      case "LOI_SIGNED":
-        return "#FB923C"; // Orange
-      case "SAM_APPROVED":
-        return "#60A5FA"; // Blue
-      case "AGREEMENT_SIGNED":
-        return "#A78BFA"; // Violet
-      case "OPS_APPROVED":
-        return "#2DD4BF"; // Teal
-      case "UNDER_CONSTRUCTION":
-        return "#6366F1"; // Indigo
-      case "HANDOVER_READY":
-        return "#10B981"; // Emerald
-      case "OPENED":
-        return "#38BDF8"; // Sky
-      case "DROPPED":
-        return "#64748B"; // Slate
-      default:
-        return "#9CA3AF";
-    }
-  };
+  const activeId = filteredPins.some((p) => p.id === selectedStoreId) ? selectedStoreId : (filteredPins[0]?.id ?? null);
+  const selectedStore = stores.find((s) => s._id === activeId);
+  const legendBuckets = Object.entries(STATUS_BUCKET_LABELS) as [StatusBucket, string][];
 
   return (
-    <div>
-      {/* Page Header */}
-      <div className="mb-8 animate-in">
-        <h1
-          className="text-2xl font-bold text-white mb-1"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          Geographic Pipeline Map
-        </h1>
-        <p className="text-sm text-gray-500">
-          Spatial overview of all active and live store installations.
-        </p>
-      </div>
-
-      {/* Map Control Bar */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6 animate-in animate-in-delay-1">
-        <div className="relative">
-          <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-gray-500" />
-          <input
-            id="map-search"
-            className="input-field pl-10"
-            placeholder="Search stores or cities..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        <div>
-          <select
-            id="map-status-filter"
-            className="input-field"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="PIPELINE">Pipeline</option>
-            <option value="LOI_SIGNED">LOI Signed</option>
-            <option value="SAM_APPROVED">SAM Approved</option>
-            <option value="AGREEMENT_SIGNED">Agreement Signed</option>
-            <option value="OPS_APPROVED">Ops Approved</option>
-            <option value="UNDER_CONSTRUCTION">Under Construction</option>
-            <option value="HANDOVER_READY">Handover Ready</option>
-            <option value="OPENED">Opened</option>
-            <option value="DROPPED">Dropped</option>
-          </select>
-        </div>
-
-        <div className="flex gap-2 justify-end flex-wrap">
-          {Object.entries(STATUS_BUCKET_LABELS).map(([bucket, label]) => (
-            <div
-              key={bucket}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/5 bg-white/5 text-[11px] text-gray-400"
-            >
-              <span
-                className="w-2.5 h-2.5 rounded-full"
-                style={{ backgroundColor: STATUS_BUCKET_COLORS[bucket as keyof typeof STATUS_BUCKET_COLORS] }}
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+      <PageHeader
+        title="Map"
+        subtitle="Where every site is, coloured by stage"
+        actions={
+          <>
+            <div style={{ width: 240 }}>
+              <Input
+                id="map-search"
+                type="search"
+                icon={Search}
+                aria-label="Search stores or cities"
+                placeholder="Search stores or cities"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
               />
-              <span>{label}</span>
             </div>
-          ))}
-        </div>
-      </div>
+            <div style={{ width: 200 }}>
+              <Select id="map-status-filter" aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="ALL">All statuses</option>
+                {STATUS_OPTIONS.map((s) => (
+                  <option key={s} value={s}>
+                    {formatStatus(s)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </>
+        }
+      />
 
-      {/* Main Map Interface */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        {/* SVG Interactive Map (2/3 col) */}
-        <div className="lg:col-span-2 glass-card-static p-6 flex items-center justify-center min-h-[500px] relative overflow-hidden animate-in animate-in-delay-2">
-          {/* Decorative Grid Mesh */}
-          <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.015)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.015)_1px,transparent_1px)] bg-[size:24px_24px]" />
-
-          {/* Premium India SVG Map outline */}
-          <svg
-            viewBox="0 0 100 100"
-            className="w-full max-w-[440px] aspect-[4/5] relative z-10 select-none filter drop-shadow-[0_12px_24px_rgba(0,0,0,0.5)]"
-          >
-            {/* Outline path representation of India border */}
-            <path
-              d="M32 8 C 30 10, 28 8, 25 10 C 22 12, 24 15, 20 18 C 16 20, 15 15, 12 20 C 10 24, 14 26, 12 30 C 10 32, 7 30, 6 34 C 5 38, 9 38, 8 42 C 7 46, 10 49, 12 52 C 14 55, 12 58, 15 62 C 18 66, 21 62, 23 66 C 25 70, 23 74, 25 78 C 27 82, 33 83, 35 88 C 37 92, 35 95, 38 97 C 40 98, 42 98, 43 95 C 44 92, 43 89, 44 86 C 45 83, 48 83, 49 80 C 50 77, 47 75, 47 71 C 47 67, 52 64, 52 60 C 52 56, 56 55, 57 51 C 58 47, 63 46, 66 43 C 69 40, 72 41, 75 38 C 78 35, 78 30, 81 27 C 84 24, 86 28, 89 25 C 92 22, 92 18, 89 16 C 86 14, 82 17, 79 15 C 76 13, 75 10, 71 10 C 67 10, 68 6, 65 5 C 62 4, 60 7, 57 6 C 54 5, 53 1, 50 1 C 47 1, 45 6, 42 6 C 39 6, 38 3, 35 4 C 32 5, 34 8, 32 8 Z"
-              fill="rgba(17, 24, 39, 0.6)"
-              stroke="rgba(99, 102, 241, 0.15)"
-              strokeWidth="0.8"
-            />
-            {/* Regional Rivers/Dividers (Visual depth) */}
-            <path
-              d="M25 40 Q 35 45, 50 42 T 75 35"
-              fill="none"
-              stroke="rgba(99, 102, 241, 0.05)"
-              strokeWidth="0.5"
-            />
-            <path
-              d="M38 72 Q 45 70, 52 76"
-              fill="none"
-              stroke="rgba(99, 102, 241, 0.05)"
-              strokeWidth="0.5"
-            />
-
-            {/* Pins */}
-            {filteredPins.map((pin) => {
-              const color = getPinColor(pin.status);
-              const isSelected = selectedStoreId === pin.id;
-
-              return (
-                <g key={pin.id} className="cursor-pointer" onClick={() => setSelectedStoreId(pin.id)}>
-                  {/* Outer Pulsing Aura */}
-                  <circle
-                    cx={pin.x}
-                    cy={pin.y}
-                    r={isSelected ? 6 : 4}
-                    fill={color}
-                    opacity="0.2"
-                    className={pin.status === "UNDER_CONSTRUCTION" ? "animate-ping" : ""}
-                    style={{ transformOrigin: `${pin.x}px ${pin.y}px` }}
-                  />
-                  {/* Pin core */}
-                  <circle
-                    cx={pin.x}
-                    cy={pin.y}
-                    r={isSelected ? 3 : 2}
-                    fill={color}
-                    stroke="rgba(255, 255, 255, 0.8)"
-                    strokeWidth={isSelected ? 0.8 : 0.4}
-                  />
-                  {/* Label (Only show for selected or large scale) */}
-                  {isSelected && (
-                    <g>
-                      <rect
-                        x={pin.x - 18}
-                        y={pin.y - 8}
-                        width="36"
-                        height="5"
-                        rx="1"
-                        fill="rgba(11, 15, 25, 0.9)"
-                        stroke="rgba(255,255,255,0.15)"
-                        strokeWidth="0.2"
-                      />
-                      <text
-                        x={pin.x}
-                        y={pin.y - 4.5}
-                        fill="#fff"
-                        fontSize="2.2"
-                        fontWeight="bold"
-                        textAnchor="middle"
-                        style={{ fontFamily: "var(--font-display)" }}
-                      >
-                        {pin.name.substring(0, 20)}
-                      </text>
+      <div className="flex flex-wrap gap-6 items-start">
+        {/* Map card */}
+        <div style={{ flex: "3 1 480px", minWidth: 0 }}>
+          <Card>
+            <div role="group" aria-label="Stage legend" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+              {legendBuckets.map(([bucket, label]) => (
+                <span key={bucket} className="pill" style={{ height: 28 }}>
+                  <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: STATUS_BUCKET_COLORS[bucket] }} />
+                  {label}
+                </span>
+              ))}
+            </div>
+            <div
+              style={{
+                position: "relative",
+                aspectRatio: "4 / 5",
+                maxWidth: 520,
+                margin: "0 auto",
+                background: "var(--sunken)",
+                border: "1px solid var(--line-2)",
+                borderRadius: 12,
+              }}
+            >
+              <svg viewBox="0 0 100 100" className="w-full h-full select-none" role="img" aria-label="Map of India with a pin for each site">
+                <path d="M32 8 C 30 10, 28 8, 25 10 C 22 12, 24 15, 20 18 C 16 20, 15 15, 12 20 C 10 24, 14 26, 12 30 C 10 32, 7 30, 6 34 C 5 38, 9 38, 8 42 C 7 46, 10 49, 12 52 C 14 55, 12 58, 15 62 C 18 66, 21 62, 23 66 C 25 70, 23 74, 25 78 C 27 82, 33 83, 35 88 C 37 92, 35 95, 38 97 C 40 98, 42 98, 43 95 C 44 92, 43 89, 44 86 C 45 83, 48 83, 49 80 C 50 77, 47 75, 47 71 C 47 67, 52 64, 52 60 C 52 56, 56 55, 57 51 C 58 47, 63 46, 66 43 C 69 40, 72 41, 75 38 C 78 35, 78 30, 81 27 C 84 24, 86 28, 89 25 C 92 22, 92 18, 89 16 C 86 14, 82 17, 79 15 C 76 13, 75 10, 71 10 C 67 10, 68 6, 65 5 C 62 4, 60 7, 57 6 C 54 5, 53 1, 50 1 C 47 1, 45 6, 42 6 C 39 6, 38 3, 35 4 C 32 5, 34 8, 32 8 Z" fill="var(--surface-2)" stroke="var(--line-2)" strokeWidth="0.8" />
+                {filteredPins.map((pin) => {
+                  const isSelected = activeId === pin.id;
+                  const color = PHASE_VAR[getStatusPhase(pin.status)] ?? "var(--viz-drop)";
+                  return (
+                    <g key={pin.id} className="cursor-pointer" onClick={() => setSelectedStoreId(pin.id)}>
+                      <circle cx={pin.x} cy={pin.y} r={isSelected ? 3 : 2} style={{ fill: color }} stroke="var(--surface)" strokeWidth={isSelected ? 0.9 : 0.5} />
+                      {isSelected && <circle cx={pin.x} cy={pin.y} r={4.6} fill="none" stroke="var(--ink)" strokeWidth="0.7" />}
                     </g>
-                  )}
-                </g>
-              );
-            })}
-          </svg>
-
-          {/* Quick instructions */}
-          <div className="absolute bottom-4 left-4 text-[10px] text-gray-500 z-20 bg-black/40 px-2.5 py-1.5 rounded-md backdrop-blur-md">
-            Click on any locator pin to inspect details.
-          </div>
+                  );
+                })}
+              </svg>
+            </div>
+            <p className="t-xs muted" style={{ margin: "14px 0 0", textAlign: "center" }}>
+              Pins are placed by city. Select a pin or a row to see the site.
+            </p>
+          </Card>
         </div>
 
-        {/* Selected Store Inspector (1/3 col) */}
-        <div className="glass-card p-6 min-h-[500px] flex flex-col justify-between animate-in animate-in-delay-3">
-          {selectedStore && selectedPin ? (
-            <div className="flex-1 flex flex-col justify-between">
-              <div className="space-y-6">
-                <div className="flex items-start justify-between border-b border-white/5 pb-4">
+        {/* Inspector and list */}
+        <div style={{ flex: "2 1 340px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
+          <Card>
+            {selectedStore ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <span className="id">{selectedStore.storeId}</span>
+                  <StatusChip status={selectedStore.status} />
+                </div>
+                <div>
+                  <h2 className="t-h2" style={{ fontSize: 22, lineHeight: "28px" }}>{selectedStore.name}</h2>
+                  <p className="t-sm muted" style={{ margin: "4px 0 0", display: "flex", alignItems: "center", gap: 6 }}>
+                    <MapPin aria-hidden="true" style={{ width: 14, height: 14 }} />
+                    {selectedStore.locationDetails.city}
+                  </p>
+                </div>
+                <div>
+                  <div className="t-sm" style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+                    <span className="soft">Tasks done</span>
+                    <span className="mono">
+                      {selectedStore.completedTasks}/{selectedStore.totalTasks}
+                    </span>
+                  </div>
+                  <ProgressBar
+                    value={selectedStore.totalTasks > 0 ? (selectedStore.completedTasks / selectedStore.totalTasks) * 100 : 0}
+                    label={`${selectedStore.name} tasks done`}
+                  />
+                </div>
+                <dl style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 12, margin: 0 }}>
                   <div>
-                    <span className="text-[10px] text-indigo-400 font-mono block tracking-wider uppercase">
-                      {selectedStore.storeId}
-                    </span>
-                    <h2
-                      className="text-lg font-bold text-white mt-0.5"
-                      style={{ fontFamily: "var(--font-display)" }}
-                    >
-                      {selectedStore.name}
-                    </h2>
-                    <p className="text-xs text-gray-500 flex items-center gap-1 mt-1">
-                      <MapPin className="w-3.5 h-3.5 text-gray-500" />
-                      {selectedStore.locationDetails.address}, {selectedPin.city}
-                    </p>
+                    <dt className="t-over">Target</dt>
+                    <dd className="mono t-sm" style={{ margin: "4px 0 0" }}>
+                      {selectedStore.targetDoo ? formatIST(selectedStore.targetDoo, "dd MMM yy") : "TBD"}
+                    </dd>
                   </div>
-                  <button
-                    onClick={() => navigate(`/dashboard/stores/${selectedStore._id}`)}
-                    className="p-1.5 rounded-lg border border-white/5 hover:border-indigo-500/50 hover:bg-indigo-500/5 text-gray-400 hover:text-white transition-all"
-                    title="View Store Detail"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Progress Indicators */}
-                <div className="space-y-4">
                   <div>
-                    <div className="flex justify-between text-xs font-semibold text-gray-400 mb-1.5">
-                      <span>Installation Progress</span>
-                      <span className="text-white">{selectedPin.progress}%</span>
-                    </div>
-                    <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden border border-white/5">
-                      <div
-                        className="bg-gradient-to-r from-indigo-500 to-violet-500 h-full rounded-full transition-all duration-500"
-                        style={{ width: `${selectedPin.progress}%` }}
-                      />
-                    </div>
+                    <dt className="t-over">Projected</dt>
+                    <dd className="mono t-sm" style={{ margin: "4px 0 0" }}>
+                      {selectedStore.actualProjectedDoo ? formatIST(selectedStore.actualProjectedDoo, "dd MMM yy") : "TBD"}
+                    </dd>
                   </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="bg-white/5 border border-white/5 rounded-xl p-3">
-                      <span className="text-[10px] text-gray-600 block uppercase font-bold tracking-wider">Status</span>
-                      <span className={`badge mt-1.5 ${getStatusBadgeClass(selectedStore.status)}`}>
-                        {formatStatus(selectedStore.status)}
-                      </span>
-                    </div>
-
-                    <div className="bg-white/5 border border-white/5 rounded-xl p-3">
-                      <span className="text-[10px] text-gray-600 block uppercase font-bold tracking-wider">Delay Snags</span>
-                      <div className="flex items-center gap-1.5 mt-1">
-                        <AlertTriangle className={`w-4 h-4 ${selectedPin.snags > 0 ? "text-red-400 animate-pulse" : "text-gray-600"}`} />
-                        <span className={`text-sm font-semibold ${selectedPin.snags > 0 ? "text-red-400" : "text-gray-400"}`}>
-                          {selectedPin.snags} Active
-                        </span>
-                      </div>
-                    </div>
+                  <div>
+                    <dt className="t-over">Snags</dt>
+                    <dd style={{ margin: "4px 0 0" }}>
+                      {selectedStore.criticalSnags > 0 ? (
+                        <Tag tone="late">{selectedStore.criticalSnags} critical</Tag>
+                      ) : selectedStore.snags > 0 ? (
+                        <Tag tone="risk">{selectedStore.snags}</Tag>
+                      ) : (
+                        <Tag tone="neutral">—</Tag>
+                      )}
+                    </dd>
                   </div>
-                </div>
-
-                {/* Detailed Parameters */}
-                <div className="space-y-2.5 pt-4 border-t border-white/5 text-xs text-gray-400">
-                  <div className="flex justify-between">
-                    <span>Target Opening Date</span>
-                    <span className="text-white font-mono">
-                      {selectedStore.targetDoo ? new Date(selectedStore.targetDoo).toLocaleDateString("en-IN") : "Not Set"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Projected Opening Date</span>
-                    <span className="text-white font-mono">
-                      {selectedStore.actualProjectedDoo
-                        ? new Date(selectedStore.actualProjectedDoo).toLocaleDateString("en-IN")
-                        : "Not Set"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Task Milestones</span>
-                    <span className="text-white">
-                      {selectedStore.completedTasks} / {selectedStore.totalTasks} Done
-                    </span>
-                  </div>
-                </div>
+                </dl>
+                <Button as="link" to={`/dashboard/stores/${selectedStore._id}`} variant="primary" block>
+                  Open store
+                </Button>
               </div>
+            ) : (
+              <EmptyState icon={MapPin} title="No sites match" body="Try another search or status." />
+            )}
+          </Card>
 
-              <button
-                className="btn-primary w-full mt-6"
-                onClick={() => navigate(`/dashboard/stores/${selectedStore._id}`)}
-              >
-                Go to Workspace
-              </button>
-            </div>
-          ) : (
-            <div className="flex-1 flex flex-col items-center justify-center text-center text-gray-600 py-16">
-              <MapPin className="w-10 h-10 mb-3 text-gray-700" />
-              <p className="text-sm font-semibold">No Store Selected</p>
-              <p className="text-xs max-w-[200px] mt-1">
-                Select a locator node on the map to inspect granular pipeline data.
-              </p>
-            </div>
-          )}
+          <Card title={`${filteredPins.length} sites`} padded={false}>
+            {filteredPins.length === 0 ? (
+              <EmptyState icon={MapPin} title="No sites match" />
+            ) : (
+              <ul style={{ listStyle: "none", margin: 0, padding: 0, maxHeight: 360, overflowY: "auto" }}>
+                {filteredPins.map((pin) => {
+                  const on = pin.id === activeId;
+                  const bucket = getStatusBucket(pin.status);
+                  return (
+                    <li key={pin.id} style={{ borderTop: "1px solid var(--line)" }}>
+                      <button
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setSelectedStoreId(pin.id)}
+                        style={{
+                          width: "100%",
+                          minHeight: 44,
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 12,
+                          padding: "10px 20px",
+                          background: on ? "var(--surface-2)" : "transparent",
+                          border: 0,
+                          textAlign: "left",
+                          cursor: "pointer",
+                          color: "var(--ink)",
+                        }}
+                      >
+                        <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", flex: "none", background: STATUS_BUCKET_COLORS[bucket] }} />
+                        <span style={{ minWidth: 0, flex: 1 }}>
+                          <span style={{ display: "block", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pin.name}</span>
+                          <span className="t-xs muted">
+                            {pin.city} · {formatStatus(pin.status)}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
         </div>
       </div>
     </div>

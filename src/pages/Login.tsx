@@ -1,7 +1,32 @@
 import { useState } from "react";
-import { useAuth } from "../lib/auth-context";
 import { useNavigate } from "react-router-dom";
-import { Mail, BadgeCheck, Lock, ArrowRight, Shield, Loader2 } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, IdCard, Link2, Mail, Lock } from "lucide-react";
+import { useAuth } from "../lib/auth-context";
+import { Button } from "../components/ui/Button";
+import { Field } from "../components/ui/Field";
+import { Input } from "../components/ui/Input";
+import { IconButton } from "../components/ui/IconButton";
+import { Banner } from "../components/ui/Banner";
+import { ThemeToggle } from "../components/ui/ThemeToggle";
+
+const LIFECYCLE = [
+  "Pipeline and deal approvals",
+  "Agreement, ops approval and construction",
+  "Handover ready",
+  "Opened, then locked",
+];
+
+function BrandMark({ size = 40 }: { size?: number }) {
+  return (
+    <span
+      className="sb-mark"
+      aria-hidden="true"
+      style={{ width: size, height: size, borderRadius: 10, fontSize: size * 0.4 }}
+    >
+      N
+    </span>
+  );
+}
 
 export default function Login() {
   const { login } = useAuth();
@@ -10,6 +35,7 @@ export default function Login() {
   const [employeeId, setEmployeeId] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -27,131 +53,159 @@ export default function Login() {
     }
   };
 
-  return (
-    <div className="min-h-dvh flex items-center justify-center p-4" style={{ position: "relative", zIndex: 1 }}>
-      {/* Ambient glow orbs */}
-      <div
-        className="absolute rounded-full opacity-20 blur-[120px]"
-        style={{
-          width: 400,
-          height: 400,
-          top: "15%",
-          left: "20%",
-          background: "radial-gradient(circle, #6366F1, transparent)",
-        }}
-      />
-      <div
-        className="absolute rounded-full opacity-15 blur-[100px]"
-        style={{
-          width: 300,
-          height: 300,
-          bottom: "20%",
-          right: "15%",
-          background: "radial-gradient(circle, #8B5CF6, transparent)",
-        }}
-      />
+  const ready = Boolean(employeeId && email && password);
 
-      <div className="w-full max-w-md" style={{ position: "relative", zIndex: 2 }}>
-        {/* Logo & Title */}
-        <div className="text-center mb-10 animate-in">
-          <div
-            className="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-5"
+  return (
+    <div className="flex flex-col min-[900px]:flex-row min-h-dvh" style={{ background: "var(--bg)", position: "relative", zIndex: 1 }}>
+      {/* Brand panel: full height from 900px, compact header below */}
+      <aside
+        className="hidden min-[900px]:flex min-[900px]:flex-col min-[900px]:justify-between"
+        style={{ flex: "1 1 460px", background: "#1A1512", color: "#D9CFC6", padding: "48px 56px" }}
+      >
+        <div>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <BrandMark />
+            <div>
+              <div style={{ color: "#FFFFFF", fontWeight: 700, fontFamily: "var(--font-display)", fontSize: 18 }}>NSO Tracker</div>
+              <div style={{ color: "#9C8F84", fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase" }}>
+                Third Wave Coffee · internal
+              </div>
+            </div>
+          </div>
+          <p
             style={{
-              background: "linear-gradient(135deg, rgba(99,102,241,0.2), rgba(139,92,246,0.2))",
-              border: "1px solid rgba(99,102,241,0.3)",
+              color: "#FFFFFF",
+              fontFamily: "var(--font-display)",
+              fontWeight: 700,
+              fontSize: 44,
+              lineHeight: "48px",
+              letterSpacing: "-0.02em",
+              margin: "96px 0 40px",
+              maxWidth: 520,
             }}
           >
-            <Shield className="w-8 h-8 text-indigo-400" />
-          </div>
-          <h1
-            className="text-3xl font-bold text-white mb-2"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            NSO Tracker
-          </h1>
-          <p className="text-sm text-gray-500">
-            Third Wave Coffee · New Store Operations
+            Every new café, from first site visit to opening day.
           </p>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+            {LIFECYCLE.map((line, i) => {
+              const last = i === LIFECYCLE.length - 1;
+              return (
+                <li key={line} style={{ display: "flex", alignItems: "center", gap: 12, color: last ? "#E8A25C" : "#C9BDB2", fontWeight: last ? 600 : 400 }}>
+                  <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", background: last ? "#E8A25C" : "#6E625A", flex: "none" }} />
+                  {line}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        <p style={{ color: "#9C8F84", fontSize: 13, margin: 0 }}>Access is by invitation from a Super Admin.</p>
+      </aside>
+
+      <div className="flex min-[900px]:hidden" style={{ width: "100%", background: "#1A1512", color: "#D9CFC6", padding: "24px 20px", alignItems: "center", gap: 12 }}>
+        <BrandMark size={36} />
+        <div>
+          <div style={{ color: "#FFFFFF", fontWeight: 700, fontFamily: "var(--font-display)", fontSize: 18 }}>NSO Tracker</div>
+          <div style={{ color: "#9C8F84", fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase" }}>Third Wave Coffee · internal</div>
+        </div>
+      </div>
+
+      <main style={{ flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column", padding: "16px 24px 40px" }}>
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <ThemeToggle />
         </div>
 
-        {/* Login Card */}
-        <div className="glass-card-static p-8 animate-in animate-in-delay-1">
-          <form onSubmit={handleLogin} className="space-y-5">
-            <div>
-              <label className="input-label">Employee ID</label>
-              <div className="relative">
-                <BadgeCheck className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-                <input
-                  id="login-employee-id"
-                  type="text"
-                  className="input-field"
-                  style={{ paddingLeft: "2.75rem" }}
-                  placeholder="EMP001"
-                  autoComplete="username"
-                  value={employeeId}
-                  onChange={(e) => setEmployeeId(e.target.value)}
-                  required
-                  autoFocus
-                />
+        <div style={{ margin: "auto", width: "100%", maxWidth: 400, paddingTop: 24 }}>
+          <h1 className="t-h1" style={{ marginBottom: 6 }}>
+            Sign in
+          </h1>
+          <p className="t-body muted" style={{ margin: "0 0 24px" }}>
+            Use the Employee ID and work email your admin registered.
+          </p>
+
+          <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+            {error && <Banner tone="late">{error}</Banner>}
+
+            <Field label="Employee ID" htmlFor="login-employee-id">
+              <Input
+                id="login-employee-id"
+                type="text"
+                icon={IdCard}
+                mono
+                style={{ textTransform: "uppercase" }}
+                placeholder="EMP001"
+                autoComplete="username"
+                value={employeeId}
+                onChange={(e) => setEmployeeId(e.target.value)}
+                required
+                autoFocus
+              />
+            </Field>
+
+            <Field label="Work email" htmlFor="login-email">
+              <Input
+                id="login-email"
+                type="email"
+                icon={Mail}
+                placeholder="you@thirdwavecoffee.in"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </Field>
+
+            <div className="field">
+              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
+                <label htmlFor="login-password" className="label">
+                  Password
+                </label>
+                <span className="hint">Forgot it? Ask your admin to reset.</span>
+              </div>
+              <div style={{ position: "relative" }}>
+                <div className="input-wrap">
+                  <Lock aria-hidden="true" />
+                  <Input
+                    id="login-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    style={{ paddingRight: 48 }}
+                  />
+                </div>
+                <div style={{ position: "absolute", right: 6, top: 4 }}>
+                  <IconButton
+                    icon={showPassword ? EyeOff : Eye}
+                    label={showPassword ? "Hide password" : "Show password"}
+                    onClick={() => setShowPassword((v) => !v)}
+                    style={{ width: 36, height: 36 }}
+                  />
+                </div>
               </div>
             </div>
-            <div>
-              <label className="input-label">Corporate Email</label>
-              <div className="relative">
-                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-                <input
-                  id="login-email"
-                  type="email"
-                  className="input-field"
-                  style={{ paddingLeft: "2.75rem" }}
-                  placeholder="you@thirdwavecoffee.in"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-            <div>
-              <label className="input-label">Password</label>
-              <div className="relative">
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-                <input
-                  id="login-password"
-                  type="password"
-                  className="input-field"
-                  style={{ paddingLeft: "2.75rem" }}
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-            <button
+
+            <Button
               id="login-submit"
               type="submit"
-              className="btn-primary w-full"
-              disabled={loading || !employeeId || !email || !password}
+              variant="primary"
+              size="lg"
+              block
+              loading={loading}
+              disabled={!ready}
             >
-              {loading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <>
-                  Sign In
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
+              {loading ? "Signing in…" : "Sign in"}
+              {!loading && <ArrowRight aria-hidden="true" />}
+            </Button>
           </form>
 
-          {error && <p className="mt-4 text-sm text-red-400 text-center">{error}</p>}
+          <div style={{ borderTop: "1px solid var(--line)", margin: "28px 0 16px" }} />
+          <p className="t-sm muted" style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: 0 }}>
+            <Link2 aria-hidden="true" style={{ width: 16, height: 16, flex: "none", marginTop: 2 }} />
+            First time here? Open the personal invite link your admin sent you to set a password.
+          </p>
         </div>
-
-        <p className="text-center text-xs text-gray-600 mt-6 animate-in animate-in-delay-2">
-          Access is by invitation only. New here? Use the personal link your administrator sent you.
-        </p>
-      </div>
+      </main>
     </div>
   );
 }

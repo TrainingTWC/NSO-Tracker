@@ -16,6 +16,8 @@ import Analytics from "./pages/Analytics";
 import Editing from "./pages/Editing";
 import ChangePassword from "./pages/ChangePassword";
 import Activate from "./pages/Activate";
+import { ToastProvider } from "./components/ui/Toast";
+import { SessionCheck } from "./components/SessionCheck";
 
 const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
 
@@ -24,14 +26,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   // Still loading
   if (token && user === undefined) {
-    return (
-      <div className="min-h-dvh flex items-center justify-center" style={{ position: "relative", zIndex: 1 }}>
-        <div className="text-center">
-          <div className="w-10 h-10 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-sm text-gray-600">Loading session...</p>
-        </div>
-      </div>
-    );
+    return <SessionCheck />;
   }
 
   // Not authenticated
@@ -99,11 +94,13 @@ export default function App() {
     <ThemeProvider>
       <ConvexProvider client={convex}>
         <AuthProvider>
-          <HashRouter>
-            <ErrorBoundary>
-              <AppRoutes />
-            </ErrorBoundary>
-          </HashRouter>
+          <ToastProvider>
+            <HashRouter>
+              <ErrorBoundary>
+                <AppRoutes />
+              </ErrorBoundary>
+            </HashRouter>
+          </ToastProvider>
         </AuthProvider>
       </ConvexProvider>
     </ThemeProvider>

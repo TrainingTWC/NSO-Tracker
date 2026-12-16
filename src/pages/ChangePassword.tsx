@@ -1,12 +1,19 @@
 import { useState } from "react";
 import { useAction } from "convex/react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { KeyRound } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import { useAuth } from "../lib/auth-context";
-import { KeyRound, Loader2 } from "lucide-react";
+import { AuthFrame } from "../components/AuthFrame";
+import { Button } from "../components/ui/Button";
+import { Card } from "../components/ui/Card";
+import { Field } from "../components/ui/Field";
+import { Input } from "../components/ui/Input";
+import { Banner } from "../components/ui/Banner";
+import { PasswordRules } from "../components/PasswordRules";
 
 export default function ChangePassword() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const changePassword = useAction(api.passwordAuth.changePassword);
   const navigate = useNavigate();
 
@@ -15,6 +22,13 @@ export default function ChangePassword() {
   const [confirm, setConfirm] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const identifiers = [user?.email, user?.employeeId].filter(Boolean).map((v) => String(v).toLowerCase());
+  const rules = [
+    { label: "At least 10 characters", ok: next.length >= 10 },
+    { label: "Both entries match", ok: next.length > 0 && next === confirm },
+    { label: "Not your email or Employee ID", ok: next.length > 0 && !identifiers.includes(next.toLowerCase()) },
+  ];
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,41 +54,35 @@ export default function ChangePassword() {
   };
 
   return (
-    <div className="min-h-dvh flex items-center justify-center p-4" style={{ position: "relative", zIndex: 1 }}>
-      <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <div
-            className="inline-flex items-center justify-center w-14 h-14 rounded-2xl mb-4"
-            style={{ background: "rgba(99,102,241,0.15)", border: "1px solid rgba(99,102,241,0.3)" }}
-          >
-            <KeyRound className="w-7 h-7 text-indigo-400" />
-          </div>
-          <h1 className="text-2xl font-bold text-white mb-1" style={{ fontFamily: "var(--font-display)" }}>
-            Change password
-          </h1>
-          <p className="text-sm text-gray-500">
-            Other devices will be signed out.
-          </p>
-        </div>
-
-        <form onSubmit={submit} className="glass-card-static p-8 space-y-4">
+    <AuthFrame>
+      <Card padded={false}>
+        <div className="card-hd">
           <div>
-            <label className="input-label">Current password</label>
-            <input
+            <h1 className="t-h1" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <KeyRound aria-hidden="true" style={{ width: 22, height: 22, color: "var(--ink-2)" }} />
+              Change password
+            </h1>
+            <p className="t-sm muted" style={{ margin: "6px 0 0" }}>Other devices will be signed out.</p>
+          </div>
+        </div>
+        <form onSubmit={submit} className="card-bd" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          {error && <Banner tone="late">{error}</Banner>}
+
+          <Field label="Current password" htmlFor="cp-current">
+            <Input
+              id="cp-current"
               type="password"
-              className="input-field"
               autoComplete="current-password"
               value={current}
               onChange={(e) => setCurrent(e.target.value)}
               required
               autoFocus
             />
-          </div>
-          <div>
-            <label className="input-label">New password (at least 10 characters)</label>
-            <input
+          </Field>
+          <Field label="New password" htmlFor="cp-new" hint="At least 10 characters.">
+            <Input
+              id="cp-new"
               type="password"
-              className="input-field"
               autoComplete="new-password"
               minLength={10}
               maxLength={128}
@@ -82,31 +90,30 @@ export default function ChangePassword() {
               onChange={(e) => setNext(e.target.value)}
               required
             />
-          </div>
-          <div>
-            <label className="input-label">Confirm new password</label>
-            <input
+          </Field>
+          <Field label="Confirm new password" htmlFor="cp-confirm">
+            <Input
+              id="cp-confirm"
               type="password"
-              className="input-field"
               autoComplete="new-password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               required
             />
+          </Field>
+
+          <PasswordRules rules={rules} />
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <Button type="submit" variant="primary" size="lg" block loading={loading} disabled={!current || !next || !confirm}>
+              Save password
+            </Button>
+            <Button as="link" to="/dashboard" variant="ghost" block>
+              Cancel
+            </Button>
           </div>
-
-          {error && <p className="text-sm text-red-400 text-center">{error}</p>}
-
-          <button type="submit" className="btn-primary w-full" disabled={loading || !current || !next || !confirm}>
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save password"}
-          </button>
-
-          <Link to="/dashboard" className="btn-ghost w-full text-sm block text-center">
-            Cancel
-          </Link>
-
         </form>
-      </div>
-    </div>
+      </Card>
+    </AuthFrame>
   );
 }

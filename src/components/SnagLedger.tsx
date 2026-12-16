@@ -1,139 +1,84 @@
-import { useQuery } from "convex/react";
-import { api } from "../../convex/_generated/api";
-import { useAuth } from "../lib/auth-context";
-import { formatIST, formatDepartment, daysDiff } from "../lib/utils";
-import type { Id } from "../../convex/_generated/dataModel";
-import {
-  ArrowRight,
-  User,
-} from "lucide-react";
+import type { FunctionReturnType } from "convex/server";
+
+import type { api } from "../../convex/_generated/api";
+import { daysDiff, formatDepartment, formatIST } from "../lib/utils";
+import { EmptyState } from "./ui/EmptyState";
+import { Card } from "./ui/Card";
+import { DelayTag } from "./ui/Tag";
+import { ScrollText, User } from "lucide-react";
+
+export type HistoryEntry = FunctionReturnType<typeof api.tasks.getStoreHistory>[number];
 
 interface Props {
-  storeId: Id<"stores">;
+  history: HistoryEntry[] | undefined;
 }
 
-export default function SnagLedger({ storeId }: Props) {
-  const { token } = useAuth();
-  const history = useQuery(api.tasks.getStoreHistory, token ? { token, storeId } : "skip");
-
+/** Snag log: every closure-date change with its reason, newest first. Data is loaded by the parent. */
+export default function SnagLedger({ history }: Props) {
   if (history === undefined) {
     return (
-      <div className="flex items-center justify-center h-32">
-        <div className="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-      </div>
+      <Card>
+        <div aria-busy="true" role="status" className="skel" style={{ height: 120 }} />
+      </Card>
     );
   }
 
   if (history.length === 0) {
     return (
-      <div className="glass-card-static py-16 text-center text-sm text-gray-600">
-        No timeline changes recorded yet. The audit log will appear here when
-        departments update their closure dates.
-      </div>
+      <Card padded={false}>
+        <EmptyState
+          icon={ScrollText}
+          title="No date changes"
+          body="Every change to a task's closure date, with its reason, will be listed here."
+        />
+      </Card>
     );
   }
 
   return (
-    <div className="glass-card-static overflow-hidden">
-      <div className="px-6 py-4 border-b border-white/5">
-        <h3
-          className="text-sm font-semibold text-white"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          Timeline Change Audit Log
-        </h3>
-        <p className="text-xs text-gray-600 mt-0.5">
-          {history.length} change{history.length !== 1 ? "s" : ""} recorded
-        </p>
-      </div>
-
-      <div className="timeline-track p-6">
+    <Card padded={false}>
+      <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
         {history.map((entry) => {
-          const delayDays = daysDiff(entry.newDate, entry.oldDate);
-          const isDelay = delayDays > 0;
-          const isAdvancement = delayDays < 0;
-
+          const shift = daysDiff(entry.newDate, entry.oldDate);
+          const dot = shift > 0 ? "var(--late)" : shift < 0 ? "var(--ok)" : "var(--ink-3)";
           return (
-            <div
+            <li
               key={entry._id}
-              className={`timeline-node ${
-                isDelay ? "snagged" : "completed"
-              }`}
+              style={{ display: "flex", gap: 14, padding: "16px 20px", borderTop: "1px solid var(--line)", flexWrap: "wrap", justifyContent: "space-between" }}
             >
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                <div className="flex-1">
-                  {/* Task & Department */}
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-sm font-medium text-white">
-                      {entry.taskName}
-                    </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/5 text-gray-500 border border-white/5">
+              <div style={{ display: "flex", gap: 12, minWidth: 0, flex: "1 1 320px" }}>
+                <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", background: dot, marginTop: 6, flex: "none" }} />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ fontWeight: 600 }}>{entry.taskName}</span>
+                    <span className="pill" style={{ height: 20, fontSize: 11 }}>
                       {formatDepartment(entry.taskDepartment)}
                     </span>
                   </div>
-
-                  {/* Date Change */}
-                  <div className="flex items-center gap-2 mb-1.5">
-                    <span
-                      className="text-xs text-gray-500"
-                      style={{ fontFamily: "var(--font-mono)" }}
-                    >
-                      {formatIST(entry.oldDate)}
-                    </span>
-                    <ArrowRight className="w-3 h-3 text-gray-700" />
-                    <span
-                      className={`text-xs font-medium ${
-                        isDelay
-                          ? "text-red-400"
-                          : isAdvancement
-                          ? "text-emerald-400"
-                          : "text-gray-400"
-                      }`}
-                      style={{ fontFamily: "var(--font-mono)" }}
-                    >
-                      {formatIST(entry.newDate)}
-                    </span>
-                    {delayDays !== 0 && (
-                      <span
-                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                          isDelay
-                            ? "bg-red-500/10 text-red-400"
-                            : "bg-emerald-500/10 text-emerald-400"
-                        }`}
-                      >
-                        {isDelay ? "+" : ""}
-                        {delayDays}d
-                      </span>
-                    )}
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+                    <span className="mono t-sm muted">{formatIST(entry.oldDate, "dd MMM yyyy")}</span>
+                    <span aria-hidden="true" className="muted">→</span>
+                    <span className="mono t-sm" style={{ fontWeight: 600 }}>{formatIST(entry.newDate, "dd MMM yyyy")}</span>
+                    {shift !== 0 && <DelayTag days={shift} />}
                   </div>
-
-                  {/* Reason */}
-                  <p className="text-xs text-gray-500 italic leading-relaxed">
-                    "{entry.reason}"
-                  </p>
-                </div>
-
-                {/* Meta */}
-                <div className="text-right shrink-0">
-                  <div className="flex items-center gap-1.5 text-xs text-gray-600 justify-end">
-                    <User className="w-3 h-3" />
-                    {entry.updatedByName}
-                  </div>
-                  <p
-                    className="text-[10px] text-gray-700 mt-0.5"
-                    style={{ fontFamily: "var(--font-mono)" }}
-                  >
-                    {formatIST(
-                      new Date(entry.createdAt).toISOString(),
-                      "dd MMM yyyy HH:mm"
-                    )}
+                  <p className="t-sm soft" style={{ margin: "8px 0 0", fontStyle: "italic" }}>
+                    &ldquo;{entry.reason}&rdquo;
                   </p>
                 </div>
               </div>
-            </div>
+              <div style={{ textAlign: "right", flex: "0 0 auto" }}>
+                <div className="t-sm" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <User aria-hidden="true" style={{ width: 14, height: 14 }} />
+                  {entry.updatedByName}
+                </div>
+                <div className="mono t-xs muted" style={{ marginTop: 2 }}>
+                  {formatIST(new Date(entry.createdAt).toISOString(), "dd MMM yyyy HH:mm")}
+                </div>
+              </div>
+            </li>
           );
         })}
-      </div>
-    </div>
+      </ol>
+    </Card>
   );
 }

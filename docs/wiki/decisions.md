@@ -22,3 +22,14 @@ Settled by the owner. Don't re-open without asking.
 - **Passwords:** scrypt (N=65536) in a Node action, stored in a separate `credentials` table so a hash can't leak via employee queries. 5 wrong passwords lock the account for 15 minutes. Same error for every failure. A user can lock a colleague out for 15 minutes by guessing wrong; accepted.
 - **Failures return, not throw,** in `passwordAuth:login` (transaction rollback would erase the failed-attempt counter).
 - Open choice: no self-service "forgot password"; the Super Admin resets it.
+
+## Redesign "Roastery Board" (owner approved 2026-12-16)
+
+- **Look:** espresso ink on warm stone; colour only for lifecycle stage (5 phases) and delay (late / at risk / early). No gradients, glows or pulses. Spec kept in the owner's scratchpad, not in the repo.
+- **Default theme follows the device setting** until the user picks one with the toggle. Only a picked choice is saved (key `nso-theme`, unchanged).
+- **Sidebar collapses** on desktop (232px to a 72px icon rail). Choice saved in `nso.sidebar.collapsed`. Below 1024px the sidebar is a drawer; below 768px a bottom tab bar.
+- **"Stores" is in the sidebar. "Editing" is now "Admin" in the UI** (route stays `/dashboard/editing`). Admin tabs: Users, Permissions, Task standards, Store registry; BD sees only Store registry.
+- **Status labels are sentence case** ("LOI signed"). Stored values are unchanged.
+- **Permissions tab keeps its "saved, not yet enforced" banner** until the grid is enforced.
+- **Activate page is built** at `/activate?token=` (outside the login guard). Errors stay one generic message.
+- **India map:** only the page chrome is restyled. The SVG outline and pins are unchanged. A real country map is the next task (owner's request).

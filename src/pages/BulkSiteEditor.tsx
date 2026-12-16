@@ -1,21 +1,102 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { AlertTriangle, CheckCircle2, ChevronRight, ExternalLink, Lock, Plus, Trash2 } from "lucide-react";
 import { api } from "../../convex/_generated/api";
-import { useAuth } from "../lib/auth-context";
-import { formatStatus, getStatusBadgeClass } from "../lib/utils";
 import type { Id } from "../../convex/_generated/dataModel";
-import {
-  Plus,
-  Search,
-  Trash2,
-  ExternalLink,
-  ChevronRight,
-  Lock,
-  CheckCircle2,
-  AlertTriangle,
-} from "lucide-react";
+import { useAuth } from "../lib/auth-context";
+import { formatStatus } from "../lib/utils";
+import { PageHeader } from "../components/ui/PageHeader";
+import { PageSkeleton } from "../components/ui/PageSkeleton";
+import { Button } from "../components/ui/Button";
+import { Card } from "../components/ui/Card";
+import { Field } from "../components/ui/Field";
+import { Input, Textarea } from "../components/ui/Input";
+import { Banner } from "../components/ui/Banner";
+import { FilterChip } from "../components/ui/FilterChip";
+import { Modal } from "../components/ui/Modal";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { StatusChip } from "../components/ui/StatusChip";
+import { Tag } from "../components/ui/Tag";
+import { useToast } from "../components/ui/useToast";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Search } from "lucide-react";
 
+type StoreRow = FunctionReturnType<typeof api.stores.listStoresWithTasks>[number];
+type TaskRow = StoreRow["tasks"][number];
+
+const EMPTY_BD_PIPELINE: Record<string, string> = {
+  bdVisitDate: "", opsVisitDate: "", docVerificationDate: "", servicesAvailabilityDate: "",
+  layoutInitiateDate: "", layoutClosureDate: "", bdNegotiationDate: "", lfrDocSubmittedDate: "",
+  draftLoiSharedDate: "", showcashPreSamDate: "", preSamDate: "", firstProposedSamDate: "",
+  samApprovalDate: "", loiDdrInitiateDate: "", sdrPlanDate: "", sdrReceivedDate: "",
+  depositInitiateDate: "", agreementRevertLlDate: "", agreementClosureDate: "", ddrReportDate: "",
+  agreementSigningLlDate: "", agreementSigningTwcDate: "", actualAgreementSignedDate: "",
+  agreementRegistration: "", constructionPlanDate: "", constructionStartDate: "", handoverDate: "",
+};
+
+type RowForm = {
+  storeId: string; name: string; address: string; city: string; state: string; pincode: string;
+  region: string; assetType: string; storeConcept: string; bdManager: string; relocationOrNew: string;
+  carpetArea: string; covers: string; rentalNotes: string; samAds: string; remark: string; targetDoo: string;
+  bdPipeline: Record<string, string>;
+};
+
+type TextField = Exclude<keyof RowForm, "bdPipeline">;
+
+function toDateInput(iso?: string): string {
+  return iso ? iso.slice(0, 10) : "";
+}
+function fromDateInput(dateStr: string): string {
+  if (!dateStr) return "";
+  const d = new Date(dateStr);
+  d.setUTCHours(0, 0, 0, 0);
+  return d.toISOString();
+}
+function errorText(err: unknown, fallback: string): string {
+  const e = err as { data?: unknown; message?: string };
+  return String(e?.data || e?.message || fallback);
+}
+
+function seedFromStore(store: StoreRow): RowForm {
+  const bp: Record<string, string> = { ...EMPTY_BD_PIPELINE };
+  for (const [k, v] of Object.entries(store.bdPipeline || {})) {
+    bp[k] = k === "agreementRegistration" ? ((v as string) || "") : toDateInput(v as string);
+  }
+  return {
+    storeId: store.storeId,
+    name: store.name,
+    address: store.locationDetails.address,
+    city: store.locationDetails.city,
+    state: store.locationDetails.state,
+    pincode: store.locationDetails.pincode,
+    region: store.region || "",
+    assetType: store.assetType || "",
+    storeConcept: store.storeConcept || "",
+    bdManager: store.bdManager || "",
+    relocationOrNew: store.relocationOrNew || "",
+    carpetArea: store.carpetArea != null ? String(store.carpetArea) : "",
+    covers: store.covers != null ? String(store.covers) : "",
+    rentalNotes: store.rentalNotes || "",
+    samAds: store.samAds || "",
+    remark: store.remark || "",
+    targetDoo: toDateInput(store.targetDoo),
+    bdPipeline: bp,
+  };
+}
+
+const ASSET_TYPES = ["Airport", "Corporate", "Highway", "Hospital", "HS Cafe", "Mall", "Metro Station", "Shop in Shop", "University", "Kiosk"];
+const STORE_CONCEPTS = ["Full Dine in", "Grab & GO", "ZIP Cafe", "Kiosk", "Mall"];
+const GROUP_ORDER = ["prospecting", "layout", "sam", "agrprep", "agreement", "notes"] as const;
+const GROUP_LABELS: Record<(typeof GROUP_ORDER)[number], string> = {
+  prospecting: "Prospecting",
+  layout: "Layout & negotiation",
+  sam: "SAM",
+  agrprep: "Agreement prep",
+  agreement: "Agreement & registration",
+  notes: "Notes",
+};
 // ─── Column groups ────────────────────────────────────────────────
 const LOCATION_FIELDS: [string, string][] = [
   ["city", "City"],
@@ -68,6 +149,7 @@ const NOTES_TEXT_FIELDS: [string, string][] = [
   ["remark", "Remark"],
 ];
 
+
 // taskName must match convex/stores.ts's TASK_TEMPLATES exactly
 const TASK_COLUMNS: { key: string; dept: string; taskName: string; label: string }[] = [
   { key: "agreementSigning", dept: "Legal", taskName: "Agreement Signing", label: "Agreement Signing" },
@@ -84,65 +166,11 @@ const TASK_COLUMNS: { key: string; dept: string; taskName: string; label: string
   { key: "operationalDryRun", dept: "NSO_Ops", taskName: "Operational Dry Run", label: "Operational Dry Run" },
 ];
 
-const EMPTY_BD_PIPELINE: Record<string, string> = {
-  bdVisitDate: "", opsVisitDate: "", docVerificationDate: "", servicesAvailabilityDate: "",
-  layoutInitiateDate: "", layoutClosureDate: "", bdNegotiationDate: "", lfrDocSubmittedDate: "",
-  draftLoiSharedDate: "", showcashPreSamDate: "", preSamDate: "", firstProposedSamDate: "",
-  samApprovalDate: "", loiDdrInitiateDate: "", sdrPlanDate: "", sdrReceivedDate: "",
-  depositInitiateDate: "", agreementRevertLlDate: "", agreementClosureDate: "", ddrReportDate: "",
-  agreementSigningLlDate: "", agreementSigningTwcDate: "", actualAgreementSignedDate: "",
-  agreementRegistration: "", constructionPlanDate: "", constructionStartDate: "", handoverDate: "",
-};
-
-type RowForm = {
-  storeId: string; name: string; address: string; city: string; state: string; pincode: string;
-  region: string; assetType: string; storeConcept: string; bdManager: string; relocationOrNew: string;
-  carpetArea: string; covers: string; rentalNotes: string; samAds: string; remark: string; targetDoo: string;
-  bdPipeline: Record<string, string>;
-};
-
-function toDateInput(iso?: string): string {
-  return iso ? iso.slice(0, 10) : "";
-}
-function fromDateInput(dateStr: string): string {
-  if (!dateStr) return "";
-  const d = new Date(dateStr);
-  d.setUTCHours(0, 0, 0, 0);
-  return d.toISOString();
-}
-function seedFromStore(store: any): RowForm {
-  const bp: Record<string, string> = { ...EMPTY_BD_PIPELINE };
-  for (const [k, v] of Object.entries(store.bdPipeline || {})) {
-    bp[k] = k === "agreementRegistration" ? ((v as string) || "") : toDateInput(v as string);
-  }
-  return {
-    storeId: store.storeId,
-    name: store.name,
-    address: store.locationDetails.address,
-    city: store.locationDetails.city,
-    state: store.locationDetails.state,
-    pincode: store.locationDetails.pincode,
-    region: store.region || "",
-    assetType: store.assetType || "",
-    storeConcept: store.storeConcept || "",
-    bdManager: store.bdManager || "",
-    relocationOrNew: store.relocationOrNew || "",
-    carpetArea: store.carpetArea != null ? String(store.carpetArea) : "",
-    covers: store.covers != null ? String(store.covers) : "",
-    rentalNotes: store.rentalNotes || "",
-    samAds: store.samAds || "",
-    remark: store.remark || "",
-    targetDoo: toDateInput(store.targetDoo),
-    bdPipeline: bp,
-  };
-}
-
-const ASSET_TYPES = ["Airport", "Corporate", "Highway", "Hospital", "HS Cafe", "Mall", "Metro Station", "Shop in Shop", "University", "Kiosk"];
-const STORE_CONCEPTS = ["Full Dine in", "Grab & GO", "ZIP Cafe", "Kiosk", "Mall"];
 
 export default function BulkSiteEditor() {
   const navigate = useNavigate();
   const { token, user } = useAuth();
+  const toast = useToast();
 
   const stores = useQuery(api.stores.listStoresWithTasks, token ? { token } : "skip");
   const updateStore = useMutation(api.stores.updateStore);
@@ -153,22 +181,21 @@ export default function BulkSiteEditor() {
   const [forms, setForms] = useState<Record<string, RowForm>>({});
   const [seededStores, setSeededStores] = useState<typeof stores>(undefined);
   const [search, setSearch] = useState("");
-  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set(["dept-legal", "dept-finance", "dept-projects", "dept-supply", "dept-hr", "dept-training", "dept-nsoops"]));
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set(GROUP_ORDER));
   const [status, setStatus] = useState<{ kind: "idle" | "saving" | "saved" | "error"; text: string }>({ kind: "idle", text: "" });
   const [popover, setPopover] = useState<{ storeDocId: string; taskId: string; label: string; dept: string } | null>(null);
   const [popDate, setPopDate] = useState("");
   const [popReason, setPopReason] = useState("");
   const [popLoading, setPopLoading] = useState(false);
   const [popError, setPopError] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<StoreRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const isAdmin = user?.department === "Admin" || user?.role === "SuperAdmin" || user?.role === "Admin";
   const canEditSite = isAdmin || user?.department === "BD";
 
-  // Seed local editable form state for any store not yet represented, adjusting
-  // state during render (React's documented pattern for deriving state from a
-  // changed query result) rather than in an effect — avoids an extra render
-  // pass and stays correct under dev-mode double-invocation, since it's keyed
-  // off `stores` identity rather than any externally mutated ref.
+  // Seed local editable form state for any store not yet represented. This is
+  // React's documented pattern for deriving state from a changed query result.
   if (stores && stores !== seededStores) {
     setSeededStores(stores);
     const next = { ...forms };
@@ -183,21 +210,13 @@ export default function BulkSiteEditor() {
   }
 
   if (user === undefined || stores === undefined) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
+    return <PageSkeleton variant="table" />;
   }
 
   const filtered = stores.filter((s) => {
     if (!search) return true;
     const q = search.toLowerCase();
-    return (
-      s.storeId.toLowerCase().includes(q) ||
-      s.name.toLowerCase().includes(q) ||
-      s.locationDetails.city.toLowerCase().includes(q)
-    );
+    return s.storeId.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.locationDetails.city.toLowerCase().includes(q);
   });
 
   const toggleGroup = (name: string) => {
@@ -208,8 +227,9 @@ export default function BulkSiteEditor() {
       return next;
     });
   };
+  const groupOpen = (g: string) => openGroups.has(g);
 
-  const updateField = (storeDocId: string, field: string, value: string) => {
+  const updateField = (storeDocId: string, field: TextField, value: string) => {
     setForms((f) => ({ ...f, [storeDocId]: { ...f[storeDocId], [field]: value } }));
   };
   const updateBdField = (storeDocId: string, key: string, value: string) => {
@@ -231,7 +251,7 @@ export default function BulkSiteEditor() {
     try {
       const bdPipelinePayload: Record<string, string | undefined> = {};
       for (const [k, v] of Object.entries(form.bdPipeline)) {
-        bdPipelinePayload[k] = k === "agreementRegistration" ? (v || undefined) : (v ? fromDateInput(v) : undefined);
+        bdPipelinePayload[k] = k === "agreementRegistration" ? v || undefined : v ? fromDateInput(v) : undefined;
       }
       await updateStore({
         token,
@@ -246,32 +266,32 @@ export default function BulkSiteEditor() {
         assetType: form.assetType || undefined,
         storeConcept: form.storeConcept || undefined,
         bdManager: form.bdManager.trim() || undefined,
-        relocationOrNew: (form.relocationOrNew || undefined) as any,
+        relocationOrNew: (form.relocationOrNew || undefined) as "New" | "Relocation" | undefined,
         carpetArea: form.carpetArea ? Number(form.carpetArea) : undefined,
         covers: form.covers ? Number(form.covers) : undefined,
         rentalNotes: form.rentalNotes.trim() || undefined,
         samAds: form.samAds.trim() || undefined,
         remark: form.remark.trim() || undefined,
         targetDoo: form.targetDoo ? fromDateInput(form.targetDoo) : "",
-        bdPipeline: bdPipelinePayload as any,
+        bdPipeline: bdPipelinePayload as never,
       });
       setStatus({ kind: "saved", text: "All changes saved." });
-    } catch (err: any) {
-      setStatus({ kind: "error", text: err?.data || err?.message || "Failed to save." });
+    } catch (err: unknown) {
+      setStatus({ kind: "error", text: errorText(err, "Failed to save.") });
     }
   };
 
-  const canEditTask = (store: any, dept: string) => {
+  const canEditTask = (store: StoreRow, dept: string) => {
     if (store.status === "OPENED" || store.status === "DROPPED") return false;
     return isAdmin || user?.department === dept;
   };
 
-  const openPopover = (storeDocId: string, task: any, col: { dept: string; label: string }) => {
-    if (!canEditTask(stores.find((s) => s._id === storeDocId), col.dept)) return;
+  const openPopover = (store: StoreRow, task: TaskRow, col: { dept: string; label: string }) => {
+    if (!canEditTask(store, col.dept)) return;
     setPopError("");
     setPopDate(toDateInput(task.currentClosureDate));
     setPopReason("");
-    setPopover({ storeDocId, taskId: task._id, label: col.label, dept: col.dept });
+    setPopover({ storeDocId: store._id, taskId: task._id, label: col.label, dept: col.dept });
   };
 
   const saveTaskDate = async () => {
@@ -290,94 +310,95 @@ export default function BulkSiteEditor() {
         reason: popReason.trim(),
       });
       setPopover(null);
-    } catch (err: any) {
-      setPopError(err?.data || err?.message || "Failed to update.");
+    } catch (err: unknown) {
+      setPopError(errorText(err, "Failed to update."));
     } finally {
       setPopLoading(false);
     }
   };
 
-  const toggleComplete = async (store: any, task: any) => {
+  const toggleComplete = async (store: StoreRow, task: TaskRow) => {
     if (!token || !canEditTask(store, task.department)) return;
     try {
       await toggleTaskComplete({ token, taskId: task._id });
-    } catch (err: any) {
-      setStatus({ kind: "error", text: err?.data || err?.message || "Failed to toggle." });
+    } catch (err: unknown) {
+      setStatus({ kind: "error", text: errorText(err, "Failed to toggle.") });
     }
   };
 
-  const handleDelete = async (store: any) => {
-    if (!token) return;
-    if (!window.confirm(`Permanently delete "${store.name}" (${store.storeId})? This removes all its tasks, snag history, and the NSO docket. This cannot be undone.`)) return;
+  const confirmDelete = async () => {
+    if (!token || !deleteTarget) return;
+    setDeleting(true);
     try {
-      await deleteStore({ token, storeId: store._id });
-    } catch (err: any) {
-      setStatus({ kind: "error", text: err?.data || err?.message || "Failed to delete." });
+      await deleteStore({ token, storeId: deleteTarget._id });
+      toast({ tone: "ok", text: `${deleteTarget.storeId} deleted.` });
+      setDeleteTarget(null);
+    } catch (err: unknown) {
+      toast({ tone: "error", text: errorText(err, "Failed to delete.") });
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const groupOpen = (g: string) => openGroups.has(g);
+  const saveTone = status.kind === "error" ? "late" : status.kind === "saving" ? "risk" : "ok";
 
   return (
-    <div>
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4">
-        <div>
-          <h1 className="text-2xl font-bold text-white mb-1" style={{ fontFamily: "var(--font-display)" }}>
-            Sites — Bulk Editor
-          </h1>
-          <p className="text-sm text-gray-500">
-            Edit every site inline, spreadsheet-style. Changes save when you leave a cell.
-          </p>
-        </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-600" />
-            <input
-              className="input-field py-2 pl-8 pr-3 text-xs w-56"
-              placeholder="Search by ID, name, or city..."
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <PageHeader
+        title="Bulk edit sites"
+        subtitle="Spreadsheet view of every site. A cell saves when you leave it."
+        actions={
+          <>
+            {status.kind !== "idle" && (
+              <span role="status" aria-live="polite">
+                <Tag tone={saveTone} icon={status.kind === "saved" ? CheckCircle2 : status.kind === "error" ? AlertTriangle : undefined}>
+                  {status.text}
+                </Tag>
+              </span>
+            )}
+            <Input
+              type="search"
+              icon={Search}
+              aria-label="Search stores"
+              placeholder="Search by ID, name or city"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              style={{ width: 260, height: 40 }}
             />
-          </div>
-          {canEditSite && (
-            <button className="btn-primary py-2 px-4 text-xs flex items-center gap-2" onClick={() => navigate("/dashboard/stores/new")}>
-              <Plus className="w-3.5 h-3.5" /> New Site
-            </button>
-          )}
-        </div>
+            {canEditSite && (
+              <Button as="link" to="/dashboard/stores/new" variant="primary" icon={Plus}>
+                New site
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {!isAdmin && user?.department && (
+        <Banner tone="info">
+          Editing as {user.department}. Only your department&apos;s task dates can be changed
+          {canEditSite ? "" : "; site fields are read-only"}.
+        </Banner>
+      )}
+
+      <div role="group" aria-label="Column groups" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+        <span className="t-sm muted" style={{ marginRight: 4 }}>
+          <span className="mono" style={{ color: "var(--ink)", fontWeight: 600 }}>{filtered.length}</span> of{" "}
+          <span className="mono">{stores.length}</span> sites
+        </span>
+        {GROUP_ORDER.map((g) => (
+          <FilterChip key={g} selected={groupOpen(g)} onClick={() => toggleGroup(g)}>
+            {GROUP_LABELS[g]}
+          </FilterChip>
+        ))}
       </div>
 
-      <div className="flex items-center gap-4 text-[11px] text-gray-500 mb-3 flex-wrap">
-        <span><b className="text-white font-mono">{filtered.length}</b> of {stores.length} sites</span>
-        <span>Frozen columns: Store ID · Name · Status</span>
-        {status.kind !== "idle" && (
-          <span
-            className={`flex items-center gap-1.5 font-semibold ${
-              status.kind === "error" ? "text-red-400" : status.kind === "saving" ? "text-amber-400" : "text-emerald-400"
-            }`}
-          >
-            {status.kind === "saving" && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />}
-            {status.kind === "saved" && <CheckCircle2 className="w-3 h-3" />}
-            {status.kind === "error" && <AlertTriangle className="w-3 h-3" />}
-            {status.text}
-          </span>
-        )}
-        {!isAdmin && user?.department && (
-          <span>
-            Editing as <b className="text-indigo-400">{user.department}</b> — only your department's task dates are editable
-            {canEditSite ? "" : "; site fields are read-only"}.
-          </span>
-        )}
-      </div>
-
-      {/* Grid */}
-      <div className="bulk-grid-scroll glass-card-static">
+      <div className="bulk-grid-scroll">
         <table className="bulk-grid">
           <thead>
             <tr className="bg-grouprow">
-              <th className="bg-frozen bg-col-id" rowSpan={2}>Identity</th>
-              <th className="bg-frozen bg-col-name" rowSpan={2}></th>
+              <th className="bg-frozen bg-col-id" rowSpan={2}>Store ID</th>
+              <th className="bg-frozen bg-col-name" rowSpan={2}>Name</th>
               <th className="bg-frozen bg-col-status" rowSpan={2}>Status</th>
               <th colSpan={LOCATION_FIELDS.length}>Location</th>
               <th colSpan={6}>Classification</th>
@@ -395,7 +416,7 @@ export default function BulkSiteEditor() {
               <th colSpan={1}>HR Tasks</th>
               <th colSpan={1}>Training Tasks</th>
               <th colSpan={2}>NSO Ops Tasks</th>
-              <th className="bg-frozen-right" rowSpan={2}></th>
+              <th className="bg-frozen-right" rowSpan={2}><span className="sr-only">Actions</span></th>
             </tr>
             <tr className="bg-fieldrow">
               {LOCATION_FIELDS.map(([k, l]) => <th key={k}>{l}</th>)}
@@ -420,13 +441,12 @@ export default function BulkSiteEditor() {
             {filtered.map((store) => {
               const form = forms[store._id];
               if (!form) return null;
-              const disabled = !canEditSite;
               return (
                 <BulkRow
                   key={store._id}
                   store={store}
                   form={form}
-                  disabled={disabled}
+                  disabled={!canEditSite}
                   openGroups={openGroups}
                   updateField={updateField}
                   updateBdField={updateBdField}
@@ -434,7 +454,7 @@ export default function BulkSiteEditor() {
                   canEditTask={canEditTask}
                   openPopover={openPopover}
                   toggleComplete={toggleComplete}
-                  onDelete={() => handleDelete(store)}
+                  onDelete={() => setDeleteTarget(store)}
                   onOpenEditor={() => navigate(`/dashboard/stores/${store._id}/edit`)}
                   isAdmin={isAdmin}
                 />
@@ -445,41 +465,63 @@ export default function BulkSiteEditor() {
       </div>
 
       {filtered.length === 0 && (
-        <div className="glass-card-static py-16 text-center text-sm text-gray-600 mt-4">
-          No sites match your search.
-        </div>
+        <Card padded={false}>
+          <EmptyState icon={Search} title="No sites match your search" body="Try another store ID, name or city." />
+        </Card>
       )}
 
-      {/* Reason popover (modal-lite) */}
-      {popover && (
-        <div className="modal-overlay" onClick={() => !popLoading && setPopover(null)}>
-          <div className="modal-content" style={{ width: "min(360px, 90vw)", padding: 24 }} onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-sm font-bold text-white mb-1">{popover.label}</h3>
-            <p className="text-[11px] text-gray-500 mb-4">
-              Editing a {popover.dept.replace("_", " ")} task date is logged to this site's audit ledger — a reason is required.
-            </p>
-            <label className="input-label">New closure date</label>
-            <input type="date" className="input-field mb-3" value={popDate} onChange={(e) => setPopDate(e.target.value)} />
-            <label className="input-label">Reason for change</label>
-            <textarea
-              className="input-field mb-3"
-              rows={3}
-              placeholder="e.g. Vendor delay on final inspection..."
-              value={popReason}
-              onChange={(e) => setPopReason(e.target.value)}
-            />
-            {popError && <p className="text-xs text-red-400 mb-3">{popError}</p>}
-            <div className="flex gap-3">
-              <button className="btn-ghost flex-1" onClick={() => setPopover(null)} disabled={popLoading}>
-                Cancel
-              </button>
-              <button className="btn-primary flex-1" onClick={saveTaskDate} disabled={popLoading}>
-                {popLoading ? "Saving…" : "Save & log change"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Reason dialog for a task date */}
+      <Modal
+        open={!!popover}
+        onClose={() => setPopover(null)}
+        title={popover ? `Change ${popover.label}` : ""}
+        description={
+          popover
+            ? `Changing a ${popover.dept.replace("_", " ")} task date is logged to this site's snag log, so a reason is required.`
+            : undefined
+        }
+        busy={popLoading}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPopover(null)} disabled={popLoading}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={saveTaskDate} loading={popLoading}>
+              Save and log change
+            </Button>
+          </>
+        }
+      >
+        {popError && <Banner tone="late">{popError}</Banner>}
+        <Field label="New closure date" htmlFor="bulk-date" required>
+          <Input id="bulk-date" type="date" value={popDate} onChange={(e) => setPopDate(e.target.value)} />
+        </Field>
+        <Field label="Reason for change" htmlFor="bulk-reason" required>
+          <Textarea
+            id="bulk-reason"
+            rows={3}
+            placeholder="e.g. Vendor delay on final inspection"
+            value={popReason}
+            onChange={(e) => setPopReason(e.target.value)}
+          />
+        </Field>
+      </Modal>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title={deleteTarget ? `Delete ${deleteTarget.name}?` : ""}
+        body={
+          deleteTarget
+            ? `Permanently delete ${deleteTarget.name} (${deleteTarget.storeId})? This removes all its tasks, snag history and the NSO docket. This cannot be undone.`
+            : ""
+        }
+        confirmLabel="Delete site"
+        tone="danger"
+        requireText={deleteTarget?.storeId}
+        busy={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }
@@ -489,9 +531,9 @@ function GroupHeader({
   name, label, open, onToggle, colSpan,
 }: { name: string; label: string; open: boolean; onToggle: (n: string) => void; colSpan: number }) {
   return (
-    <th colSpan={open ? colSpan : 1} className="bg-group-toggle" onClick={() => onToggle(name)}>
-      <span className="flex items-center gap-1 cursor-pointer select-none">
-        <ChevronRight className={`w-3 h-3 transition-transform ${open ? "rotate-90" : ""}`} />
+    <th colSpan={open ? colSpan : 1} className="bg-group-toggle" onClick={() => onToggle(name)} aria-expanded={open}>
+      <span style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer", userSelect: "none" }}>
+        <ChevronRight aria-hidden="true" className={open ? "rotate-90" : ""} style={{ width: 12, height: 12 }} />
         {label}
       </span>
     </th>
@@ -503,25 +545,26 @@ function BulkRow({
   store, form, disabled, openGroups, updateField, updateBdField, saveRow,
   canEditTask, openPopover, toggleComplete, onDelete, onOpenEditor, isAdmin,
 }: {
-  store: any;
+  store: StoreRow;
   form: RowForm;
   disabled: boolean;
   openGroups: Set<string>;
-  updateField: (id: string, field: string, value: string) => void;
+  updateField: (id: string, field: TextField, value: string) => void;
   updateBdField: (id: string, key: string, value: string) => void;
   saveRow: (id: string) => void;
-  canEditTask: (store: any, dept: string) => boolean;
-  openPopover: (id: string, task: any, col: { dept: string; label: string }) => void;
-  toggleComplete: (store: any, task: any) => void;
+  canEditTask: (store: StoreRow, dept: string) => boolean;
+  openPopover: (store: StoreRow, task: TaskRow, col: { dept: string; label: string }) => void;
+  toggleComplete: (store: StoreRow, task: TaskRow) => void;
   onDelete: () => void;
   onOpenEditor: () => void;
   isAdmin: boolean;
 }) {
   const id = store._id;
-  const cell = (field: string, mono = false, width = "w-24") => (
+  const cell = (field: TextField, mono = false) => (
     <input
-      className={`bulk-cell ${mono ? "font-mono" : ""} ${width}`}
-      value={(form as any)[field] || ""}
+      className={`bulk-cell${mono ? " font-mono" : ""}`}
+      aria-label={field}
+      value={form[field]}
       disabled={disabled}
       onChange={(e) => updateField(id, field, e.target.value)}
       onBlur={() => saveRow(id)}
@@ -530,6 +573,7 @@ function BulkRow({
   const dateCell = (field: string) => (
     <input
       type="date"
+      aria-label={field}
       className="bulk-cell font-mono"
       value={form.bdPipeline[field] || ""}
       disabled={disabled}
@@ -537,39 +581,42 @@ function BulkRow({
       onBlur={() => saveRow(id)}
     />
   );
+  const select = (field: TextField, options: { value: string; label: string }[]) => (
+    <select
+      className="bulk-cell"
+      aria-label={field}
+      value={form[field]}
+      disabled={disabled}
+      onChange={(e) => updateField(id, field, e.target.value)}
+      onBlur={() => saveRow(id)}
+    >
+      <option value="">—</option>
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
 
   return (
     <tr>
-      <td className="bg-frozen bg-col-id">{cell("storeId", true, "w-28 uppercase font-bold")}</td>
-      <td className="bg-frozen bg-col-name">{cell("name", false, "w-44 font-semibold")}</td>
-      <td className="bg-frozen bg-col-status">
-        <span className={`${getStatusBadgeClass(store.status)} cursor-pointer`} onClick={onOpenEditor} title="Manage stage in full editor">
-          {formatStatus(store.status)}
-        </span>
+      <td className="bg-frozen bg-col-id">{cell("storeId", true)}</td>
+      <td className="bg-frozen bg-col-name">{cell("name")}</td>
+      <td className="bg-frozen bg-col-status" style={{ padding: "0 10px" }}>
+        <button
+          type="button"
+          onClick={onOpenEditor}
+          title="Manage stage in full editor"
+          aria-label={`${store.name}: ${formatStatus(store.status)}. Open full editor`}
+          style={{ background: "none", border: 0, padding: 0, cursor: "pointer" }}
+        >
+          <StatusChip status={store.status} />
+        </button>
       </td>
-      {LOCATION_FIELDS.map(([k]) => <td key={k}>{cell(k, k === "pincode")}</td>)}
-      <td>
-        <select className="bulk-cell w-28" value={form.assetType} disabled={disabled} onChange={(e) => updateField(id, "assetType", e.target.value)} onBlur={() => saveRow(id)}>
-          <option value="">—</option>
-          {ASSET_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-        </select>
-      </td>
-      <td>
-        <select className="bulk-cell w-28" value={form.storeConcept} disabled={disabled} onChange={(e) => updateField(id, "storeConcept", e.target.value)} onBlur={() => saveRow(id)}>
-          <option value="">—</option>
-          {STORE_CONCEPTS.map((t) => <option key={t} value={t}>{t}</option>)}
-        </select>
-      </td>
-      <td>{cell("bdManager", false, "w-28")}</td>
-      <td>
-        <select className="bulk-cell w-24" value={form.relocationOrNew} disabled={disabled} onChange={(e) => updateField(id, "relocationOrNew", e.target.value)} onBlur={() => saveRow(id)}>
-          <option value="">—</option>
-          <option value="New">New</option>
-          <option value="Relocation">Relocation</option>
-        </select>
-      </td>
-      <td>{cell("carpetArea", true, "w-20")}</td>
-      <td>{cell("covers", true, "w-16")}</td>
+      {LOCATION_FIELDS.map(([k]) => <td key={k}>{cell(k as TextField, k === "pincode")}</td>)}
+      <td>{select("assetType", ASSET_TYPES.map((t) => ({ value: t, label: t })))}</td>
+      <td>{select("storeConcept", STORE_CONCEPTS.map((t) => ({ value: t, label: t })))}</td>
+      <td>{cell("bdManager")}</td>
+      <td>{select("relocationOrNew", [{ value: "New", label: "New" }, { value: "Relocation", label: "Relocation" }])}</td>
+      <td>{cell("carpetArea", true)}</td>
+      <td>{cell("covers", true)}</td>
 
       {openGroups.has("prospecting") && PROSPECTING_FIELDS.map(([k]) => <td key={k}>{dateCell(k)}</td>)}
       {openGroups.has("layout") && LAYOUT_FIELDS.map(([k]) => <td key={k}>{dateCell(k)}</td>)}
@@ -579,7 +626,14 @@ function BulkRow({
         <>
           {AGREEMENT_FIELDS.map(([k]) => <td key={k}>{dateCell(k)}</td>)}
           <td>
-            <select className="bulk-cell w-24" value={form.bdPipeline.agreementRegistration} disabled={disabled} onChange={(e) => updateBdField(id, "agreementRegistration", e.target.value)} onBlur={() => saveRow(id)}>
+            <select
+              className="bulk-cell"
+              aria-label="agreementRegistration"
+              value={form.bdPipeline.agreementRegistration}
+              disabled={disabled}
+              onChange={(e) => updateBdField(id, "agreementRegistration", e.target.value)}
+              onBlur={() => saveRow(id)}
+            >
               <option value="">—</option>
               <option value="Yes">Yes</option>
               <option value="No">No</option>
@@ -590,54 +644,77 @@ function BulkRow({
       )}
       {CONSTRUCTION_FIELDS.map(([k]) => <td key={k}>{dateCell(k)}</td>)}
       <td>
-        <input type="date" className="bulk-cell font-mono" value={form.targetDoo} disabled={disabled} onChange={(e) => updateField(id, "targetDoo", e.target.value)} onBlur={() => saveRow(id)} />
+        <input
+          type="date"
+          aria-label="Target opening date"
+          className="bulk-cell font-mono"
+          value={form.targetDoo}
+          disabled={disabled}
+          onChange={(e) => updateField(id, "targetDoo", e.target.value)}
+          onBlur={() => saveRow(id)}
+        />
       </td>
-      <td><span className="bulk-cell-readonly font-mono">{toDateInput(store.actualProjectedDoo) || "—"}</span></td>
-      {openGroups.has("notes") && NOTES_TEXT_FIELDS.map(([k]) => <td key={k}>{cell(k, false, "w-32")}</td>)}
+      <td><span className="bulk-cell-readonly">{toDateInput(store.actualProjectedDoo) || "—"}</span></td>
+      {openGroups.has("notes") && NOTES_TEXT_FIELDS.map(([k]) => <td key={k}>{cell(k as TextField)}</td>)}
 
       {TASK_COLUMNS.map((col) => {
-        const task = store.tasks.find((t: any) => t.department === col.dept && t.taskName === col.taskName);
-        if (!task) return <td key={col.key}><span className="bulk-cell-readonly text-gray-700">—</span></td>;
+        const task = store.tasks.find((t) => t.department === col.dept && t.taskName === col.taskName);
+        if (!task) return <td key={col.key}><span className="bulk-cell-readonly">—</span></td>;
         const editable = canEditTask(store, col.dept);
         const snagged = new Date(task.currentClosureDate) > new Date(task.statutoryDeadline);
         return (
           <td key={col.key}>
-            <div className={`task-cell-inner ${editable ? "cursor-pointer" : "locked"}`}>
+            <div className={`task-cell-inner${editable ? "" : " locked"}`}>
               <button
+                type="button"
                 className="task-toggle"
                 disabled={!editable}
                 onClick={() => toggleComplete(store, task)}
+                aria-pressed={task.isCompleted}
+                aria-label={`${task.isCompleted ? "Mark not done" : "Mark done"}: ${col.label}`}
                 title={task.isCompleted ? "Mark incomplete" : "Mark complete"}
               >
                 {task.isCompleted ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <CheckCircle2 aria-hidden="true" style={{ color: "var(--ok)" }} />
                 ) : snagged ? (
-                  <AlertTriangle className="w-3.5 h-3.5 text-red-400" />
+                  <AlertTriangle aria-hidden="true" style={{ color: "var(--late)" }} />
                 ) : editable ? (
-                  <span className="w-3 h-3 rounded-full border-2 border-gray-600" />
+                  <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "50%", border: "2px solid var(--line-2)" }} />
                 ) : (
-                  <Lock className="w-3 h-3 text-gray-600" />
+                  <Lock aria-hidden="true" style={{ color: "var(--ink-3)" }} />
                 )}
               </button>
-              <span
-                className={`font-mono text-[11px] ${task.isCompleted ? "text-gray-500 line-through" : snagged ? "text-red-400" : "text-gray-300"}`}
-                onClick={() => editable && openPopover(id, task, col)}
-              >
-                {toDateInput(task.currentClosureDate)}
-              </span>
+              {editable ? (
+                <button
+                  type="button"
+                  onClick={() => openPopover(store, task, col)}
+                  aria-label={`Change ${col.label} date`}
+                  style={{
+                    background: "none", border: 0, padding: 0, cursor: "pointer", fontFamily: "var(--font-mono)", fontSize: 12,
+                    color: task.isCompleted ? "var(--ink-3)" : snagged ? "var(--late)" : "var(--ink-2)",
+                    textDecoration: task.isCompleted ? "line-through" : "none",
+                  }}
+                >
+                  {toDateInput(task.currentClosureDate)}
+                </button>
+              ) : (
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: snagged ? "var(--late)" : "var(--ink-2)" }}>
+                  {toDateInput(task.currentClosureDate)}
+                </span>
+              )}
             </div>
           </td>
         );
       })}
 
       <td className="bg-frozen-right">
-        <div className="flex items-center gap-1 justify-center">
-          <button className="row-icon-btn" title="Open full editor" onClick={onOpenEditor}>
-            <ExternalLink className="w-3.5 h-3.5" />
+        <div style={{ display: "flex", alignItems: "center", gap: 2, justifyContent: "center", padding: "0 6px" }}>
+          <button type="button" className="row-icon-btn" title="Open full editor" aria-label={`Open full editor for ${store.storeId}`} onClick={onOpenEditor}>
+            <ExternalLink aria-hidden="true" />
           </button>
           {isAdmin && (
-            <button className="row-icon-btn danger" title="Delete site" onClick={onDelete}>
-              <Trash2 className="w-3.5 h-3.5" />
+            <button type="button" className="row-icon-btn danger" title="Delete site" aria-label={`Delete ${store.storeId}`} onClick={onDelete}>
+              <Trash2 aria-hidden="true" />
             </button>
           )}
         </div>
