@@ -26,7 +26,12 @@
 - **Done (committed as a5334ed, not deployed):** tokens and fonts (`index.css`), UI kit (`src/components/ui/`), shell (sidebar, topbar, tab bar, drawer nav, collapsible rail), sign in (now a two-step emailed-code screen), dashboard, stores, store detail with task list and snag log, site editor, bulk editor, map chrome, timeline, analytics, admin. Legacy CSS removed.
 - **Checks run:** `npm run build` and `npx tsc -p convex --noEmit` pass. Lint went from 77 to 17 problems (13 errors left are pre-existing in `convex/` and two context files).
 - **Checked visually (headless Chrome):** sign in at 1440 and 390; shell at 1440, 900 and 390; collapsed rail; mobile nav drawer. Data screens were not seen with real data (no login in the sandbox).
-- **Pending:** owner to look at every screen with real data in light and dark. Real India map (next task). Map pins are still SVG circles, not buttons, because the map component is out of scope. The emailed-code login and invite emails need real email set up to test end to end.
+- **Pending:** owner to look at every screen with real data in light and dark. Map pins are now accessible buttons. The emailed-code login and invite emails need real email set up to test end to end.
+
+## Real India map (2026-12-17, committed on the branch, not deployed)
+
+- State borders (official outline), zoom/pan/pinch, buttons, pins that cluster and spread, zoom to the chosen store. Checked in headless Chrome with fake pins (country view, zoom to Mumbai and Leh, dark theme, phone width). The real page was not opened with a login, and drag/pinch were not exercised in a real browser: the owner should try both.
+- Known limits: Lakshadweep and the Andaman islands are tiny after simplification; the boundary data's licence is unclear (see decisions).
 
 ## Pending
 

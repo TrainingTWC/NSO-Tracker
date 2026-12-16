@@ -4,6 +4,8 @@ import { MapPin, Search } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import { useAuth } from "../lib/auth-context";
 import { formatIST, formatStatus, getStatusPhase, STATUS_BUCKET_LABELS, getStatusBucket, STATUS_BUCKET_COLORS, type StatusBucket } from "../lib/utils";
+import IndiaMap, { type MapPin as SitePin } from "../components/IndiaMap";
+import { locate } from "../lib/indiaCities";
 import { PageHeader } from "../components/ui/PageHeader";
 import { PageSkeleton } from "../components/ui/PageSkeleton";
 import { Button } from "../components/ui/Button";
@@ -14,23 +16,6 @@ import { ProgressBar } from "../components/ui/ProgressBar";
 import { StatusChip } from "../components/ui/StatusChip";
 import { Tag } from "../components/ui/Tag";
 
-// Approximate coordinate mappings for major Indian hubs on our SVG projection
-const CITY_COORDINATES: Record<string, { x: number; y: number }> = {
-  BANGALORE: { x: 38, y: 72 },
-  BENGALURU: { x: 38, y: 72 },
-  MUMBAI: { x: 22, y: 55 },
-  DELHI: { x: 32, y: 25 },
-  "NEW DELHI": { x: 32, y: 25 },
-  CHENNAI: { x: 44, y: 76 },
-  HYDERABAD: { x: 39, y: 60 },
-  KOLKATA: { x: 68, y: 46 },
-  PUNE: { x: 24, y: 58 },
-  AHMEDABAD: { x: 19, y: 42 },
-  JAIPUR: { x: 26, y: 31 },
-  CHANDIGARH: { x: 31, y: 17 },
-  KOCHI: { x: 35, y: 84 },
-  COIMBATORE: { x: 38, y: 80 },
-};
 
 
 const STATUS_OPTIONS = [
@@ -70,22 +55,18 @@ export default function MapView() {
     );
   }
 
-  // Map stores to pins (same positions as before)
+  // Place each store by its city (fallback: middle of its state; else not placed).
   const pins = stores.map((s) => {
-    const cityUpper = s.locationDetails.city.toUpperCase().trim();
-    const coords = CITY_COORDINATES[cityUpper] || {
-      x: 35 + (s.storeId.charCodeAt(0) % 20),
-      y: 40 + (s.storeId.charCodeAt(1) % 25),
-    };
+    const at = locate(s.locationDetails.city, s.locationDetails.state);
     return {
       id: s._id,
       name: s.name,
       city: s.locationDetails.city,
       status: s.status,
-      x: coords.x,
-      y: coords.y,
+      at,
     };
   });
+  const unplaced = pins.filter((p) => !p.at);
 
   const query = search.toLowerCase();
   const filteredPins = pins.filter((p) => {
@@ -96,6 +77,22 @@ export default function MapView() {
 
   const activeId = filteredPins.some((p) => p.id === selectedStoreId) ? selectedStoreId : (filteredPins[0]?.id ?? null);
   const selectedStore = stores.find((s) => s._id === activeId);
+  const mapPins: SitePin[] = filteredPins.flatMap((pin) =>
+    pin.at
+      ? [
+          {
+            id: pin.id,
+            label: `${pin.name}, ${pin.city}, ${formatStatus(pin.status)}${pin.at.precision === "state" ? " (approximate location)" : ""}`,
+            x: pin.at.x,
+            y: pin.at.y,
+            color: PHASE_VAR[getStatusPhase(pin.status)] ?? "var(--viz-drop)",
+            approx: pin.at.precision === "state",
+          },
+        ]
+      : [],
+  );
+  const withStores = new Set(pins.flatMap((pin) => (pin.at?.stateName ? [pin.at.stateName] : [])));
+  const approxCount = filteredPins.filter((pin) => pin.at?.precision === "state").length;
   const legendBuckets = Object.entries(STATUS_BUCKET_LABELS) as [StatusBucket, string][];
 
   return (
@@ -142,33 +139,22 @@ export default function MapView() {
                 </span>
               ))}
             </div>
-            <div
-              style={{
-                position: "relative",
-                aspectRatio: "4 / 5",
-                maxWidth: 520,
-                margin: "0 auto",
-                background: "var(--sunken)",
-                border: "1px solid var(--line-2)",
-                borderRadius: 12,
-              }}
-            >
-              <svg viewBox="0 0 100 100" className="w-full h-full select-none" role="img" aria-label="Map of India with a pin for each site">
-                <path d="M32 8 C 30 10, 28 8, 25 10 C 22 12, 24 15, 20 18 C 16 20, 15 15, 12 20 C 10 24, 14 26, 12 30 C 10 32, 7 30, 6 34 C 5 38, 9 38, 8 42 C 7 46, 10 49, 12 52 C 14 55, 12 58, 15 62 C 18 66, 21 62, 23 66 C 25 70, 23 74, 25 78 C 27 82, 33 83, 35 88 C 37 92, 35 95, 38 97 C 40 98, 42 98, 43 95 C 44 92, 43 89, 44 86 C 45 83, 48 83, 49 80 C 50 77, 47 75, 47 71 C 47 67, 52 64, 52 60 C 52 56, 56 55, 57 51 C 58 47, 63 46, 66 43 C 69 40, 72 41, 75 38 C 78 35, 78 30, 81 27 C 84 24, 86 28, 89 25 C 92 22, 92 18, 89 16 C 86 14, 82 17, 79 15 C 76 13, 75 10, 71 10 C 67 10, 68 6, 65 5 C 62 4, 60 7, 57 6 C 54 5, 53 1, 50 1 C 47 1, 45 6, 42 6 C 39 6, 38 3, 35 4 C 32 5, 34 8, 32 8 Z" fill="var(--surface-2)" stroke="var(--line-2)" strokeWidth="0.8" />
-                {filteredPins.map((pin) => {
-                  const isSelected = activeId === pin.id;
-                  const color = PHASE_VAR[getStatusPhase(pin.status)] ?? "var(--viz-drop)";
-                  return (
-                    <g key={pin.id} className="cursor-pointer" onClick={() => setSelectedStoreId(pin.id)}>
-                      <circle cx={pin.x} cy={pin.y} r={isSelected ? 3 : 2} style={{ fill: color }} stroke="var(--surface)" strokeWidth={isSelected ? 0.9 : 0.5} />
-                      {isSelected && <circle cx={pin.x} cy={pin.y} r={4.6} fill="none" stroke="var(--ink)" strokeWidth="0.7" />}
-                    </g>
-                  );
-                })}
-              </svg>
-            </div>
+            <IndiaMap pins={mapPins} selectedId={activeId} focusId={selectedStoreId} onSelect={setSelectedStoreId} withStores={withStores} />
             <p className="t-xs muted" style={{ margin: "14px 0 0", textAlign: "center" }}>
-              Pins are placed by city. Select a pin or a row to see the site.
+              Scroll or pinch to zoom, drag to move, double-click to zoom in. Select a pin or a row to zoom to the site.
+            </p>
+            {approxCount > 0 && (
+              <p className="t-xs muted" style={{ margin: "6px 0 0", textAlign: "center" }}>
+                {approxCount} {approxCount === 1 ? "site is" : "sites are"} shown at the middle of its state (dashed pin) because the city isn&apos;t recognised.
+              </p>
+            )}
+            {unplaced.length > 0 && (
+              <p className="t-xs" style={{ margin: "6px 0 0", textAlign: "center", color: "var(--risk)" }}>
+                Not on the map (city and state not recognised): {unplaced.map((u) => u.name).join(", ")}.
+              </p>
+            )}
+            <p className="t-xs muted" style={{ margin: "10px 0 0", textAlign: "center" }}>
+              State boundaries follow the Government of India&apos;s official map.
             </p>
           </Card>
         </div>

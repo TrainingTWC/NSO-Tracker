@@ -32,6 +32,8 @@ Settled by the owner. Don't re-open without asking.
 - **Status labels are sentence case** ("LOI signed"). Stored values are unchanged.
 - **Permissions tab keeps its "saved, not yet enforced" banner** until the grid is enforced.
 - **No Activate or Change-password pages any more** (passwords are gone).
-- **India map:** only the page chrome is restyled. The SVG outline and pins are unchanged. A real country map is the next task (owner's request).
 
 - **Hosting on Cloudflare, custom domain nsotracker.prismintelligence.in (2026-12-16, owner's choice over AWS).** Published straight from the owner's machine with wrangler; nothing pushed to GitHub. `vite.config.ts` base is `VITE_BASE` if set, else `/NSO-Tracker/` (so the old GitHub Pages build is unchanged).
+- **India map is drawn by us from state-boundary data, no map library and no tiles (2026-12-17).** Shapes: `scripts/data/india-states.geojson`, from udit-001/india-maps-data (Census 2011 district boundaries, dissolved to 36 states/UTs and simplified 25% with mapshaper). It follows India's official outer boundary (all of J&K, Ladakh incl. Aksai Chin, Arunachal whole). **That dataset has no licence and says it was collected from public sources**, so check it before the map is shown outside the company. Regenerate with `node scripts/build-india-map.cjs` (writes `src/lib/indiaMapData.ts`). Mercator projection; pan/zoom/pinch implemented in `src/components/IndiaMap.tsx`.
+- **Stores have no coordinates, only a free-text city and state.** `src/lib/indiaCities.ts` holds ~120 cities with spellings (Vigaz = Visakhapatnam, Delhi NCR = Delhi). Unknown city: pin at the middle of its state (dashed pin, noted under the map). Unknown state too: listed as "Not on the map". To add a city, add one line there. Possible later change: store latitude/longitude on the store.
+- Pins close together become a count badge; same-city pins spread in a ring once zoomed in. Picking a store (pin or list) zooms to it.

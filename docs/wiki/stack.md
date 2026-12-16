@@ -19,7 +19,8 @@
 | `convex/http.ts` | Removed (was the Prism webhook) |
 | `src/lib/auth-context.tsx` | Login state; session token kept in `localStorage` |
 | `src/components/ErrorBoundary.tsx` | Sends the user to login when a session dies mid-use |
-| `src/pages/` | Dashboard, Stores, StoreDetail, SiteEditor, BulkSiteEditor, MapView, GanttChart, Analytics, Editing, Login |
+| `src/pages/` | Dashboard, Stores, StoreDetail, SiteEditor, BulkSiteEditor, MapView, GanttChart, Analytics, Editing (Admin), Login |
+| `src/components/IndiaMap.tsx`, `src/lib/indiaMapData.ts` (generated), `src/lib/indiaCities.ts`, `scripts/` | The India map: renderer, state shapes, city lookup, shape generator |
 
 ## Access model (important)
 
