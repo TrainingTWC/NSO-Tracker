@@ -1,5 +1,5 @@
 import { NavLink } from "react-router-dom";
-import { ChevronLeft, ChevronRight, KeyRound, LayoutDashboard, LogOut, Map as MapIcon, CalendarDays, ChartColumn, SlidersHorizontal, Store } from "lucide-react";
+import { ChevronLeft, ChevronRight, LayoutDashboard, LogOut, Map as MapIcon, CalendarDays, ChartColumn, SlidersHorizontal, Store } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useAuth } from "../lib/auth-context";
 import { canSeeAdmin, formatDepartment } from "../lib/utils";
@@ -114,17 +114,6 @@ export function Sidebar({ variant, collapsed = false, onToggleCollapsed, onNavig
               </div>
             )}
           </div>
-          <NavLink
-            to="/change-password"
-            className={linkClass}
-            style={linkStyle}
-            onClick={onNavigate}
-            aria-label={isCollapsed ? "Change password" : undefined}
-            title={isCollapsed ? "Change password" : undefined}
-          >
-            <KeyRound aria-hidden="true" />
-            {!isCollapsed && <span>Change password</span>}
-          </NavLink>
           <button
             type="button"
             id="logout-btn"

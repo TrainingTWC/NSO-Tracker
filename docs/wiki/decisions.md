@@ -17,11 +17,11 @@ Settled by the owner. Don't re-open without asking.
 - **Two admin tiers** (super admin vs admin) instead of the three inconsistent checks that existed. See [app.md](app.md).
 - **Nobody edits their own role, department or active flag**, so a lone admin can't lock themselves out or promote themselves.
 - **Employee directory is admin-only** because it holds phone numbers.
-- **Login is Employee ID + email + password, invite-only (2026-12-15, owner's request).** The OTP/email-code login and the Resend dependency were removed. All three fields must match one active employee.
-- **Invite = Super Admin creates the user, the app shows a personal one-time invite link (7-day expiry).** The person opens it, enters Employee ID + email, chooses a password (typed twice on one screen) and is in. No temp password, no email service. (Changed same day from a temp-password flow the owner found too long.) The secret in the link is what stops a stranger from claiming an unclaimed account by guessing an ID and email; only its SHA-256 is stored. "Reset access" sends a fresh link, deletes the old password and signs the person out everywhere.
-- **Passwords:** scrypt (N=65536) in a Node action, stored in a separate `credentials` table so a hash can't leak via employee queries. 5 wrong passwords lock the account for 15 minutes. Same error for every failure. A user can lock a colleague out for 15 minutes by guessing wrong; accepted.
-- **Failures return, not throw,** in `passwordAuth:login` (transaction rollback would erase the failed-attempt counter).
-- Open choice: no self-service "forgot password"; the Super Admin resets it.
+- **Login is Employee ID + work email + a 6-digit code emailed to that address (2026-12-16, owner's request; replaces the password login of 2026-12-15).** No passwords. Both ID and email must match one active employee; the employee list is the allow-list. Codes: random, 10-minute expiry, single use, only a salted SHA-256 is stored, 5 wrong guesses burn the code, 60 s between sends, 5 per hour per person. Every answer is the same whether or not the account exists.
+- **Invite = Super Admin adds the user; the app emails them a link to the app** (nothing secret in it). Status in Admin: Not invited / Invited (email sent) / Active (has signed in). Re-sendable any time.
+- **Email is sent through Resend from nsotracker@prismintelligence.in** (owner chose Resend; domain is on Cloudflare). Env vars on each Convex deployment: RESEND_API_KEY (secret, set in the dashboard only), APP_URL, EMAIL_FROM. The sign-in code is never stored in plain text or logged; the email action creates it and stores only the hash.
+- **Failures return, not throw,** in `loginCodes:verifyCode` (a throw would roll back the wrong-guess counter).
+- **No Cloudflare Access gate** (owner: "just the app login"). Open choice: anyone who can reach the site sees the login page; the code login is the only gate. Because the code goes to an email inbox, whoever controls that mailbox is that person.
 
 ## Redesign "Roastery Board" (owner approved 2026-12-16)
 
@@ -31,5 +31,5 @@ Settled by the owner. Don't re-open without asking.
 - **"Stores" is in the sidebar. "Editing" is now "Admin" in the UI** (route stays `/dashboard/editing`). Admin tabs: Users, Permissions, Task standards, Store registry; BD sees only Store registry.
 - **Status labels are sentence case** ("LOI signed"). Stored values are unchanged.
 - **Permissions tab keeps its "saved, not yet enforced" banner** until the grid is enforced.
-- **Activate page is built** at `/activate?token=` (outside the login guard). Errors stay one generic message.
+- **No Activate or Change-password pages any more** (passwords are gone).
 - **India map:** only the page chrome is restyled. The SVG outline and pins are unchanged. A real country map is the next task (owner's request).

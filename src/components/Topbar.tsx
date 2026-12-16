@@ -19,7 +19,6 @@ const PAGE_NAMES: Record<string, string> = {
   "/dashboard/gantt": "Timeline",
   "/dashboard/analytics": "Analytics",
   "/dashboard/editing": "Admin",
-  "/change-password": "Change password",
 };
 
 const NEW_SITE_PAGES = ["/dashboard", "/dashboard/stores"];

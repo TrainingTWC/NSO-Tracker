@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
-import { ChartColumn, KeyRound, LogOut, SlidersHorizontal } from "lucide-react";
+import { ChartColumn, LogOut, SlidersHorizontal } from "lucide-react";
 import { useAuth } from "../lib/auth-context";
 import { canSeeAdmin } from "../lib/utils";
 import { Sidebar } from "./Sidebar";
@@ -91,9 +91,6 @@ export default function Layout() {
             Admin
           </Button>
         )}
-        <Button as="link" to="/change-password" variant="ghost" icon={KeyRound} block className="justify-start" onClick={() => setMoreOpen(false)}>
-          Change password
-        </Button>
         <Button variant="ghost" icon={LogOut} block className="justify-start" onClick={handleSignOut}>
           Sign out
         </Button>

@@ -123,23 +123,17 @@ export const listAll = query({
     const all = await ctx.db.query("employees").collect();
     return await Promise.all(
       all.map(async (emp) => {
-        const cred = await ctx.db
-          .query("credentials")
-          .withIndex("by_employeeId", (q) => q.eq("employeeId", emp._id))
-          .unique();
         const invite = await ctx.db
           .query("invites")
           .withIndex("by_employeeId", (q) => q.eq("employeeId", emp._id))
           .first();
-        // Only status is returned, never a hash or token.
-        const access: "active" | "invited" | "invite_expired" | "not_invited" = cred
+        // Status only: never a code or hash.
+        const access: "active" | "invited" | "not_invited" = emp.lastLoginAt
           ? "active"
           : invite
-            ? Date.now() < invite.expiresAt
-              ? "invited"
-              : "invite_expired"
+            ? "invited"
             : "not_invited";
-        return { ...emp, access, inviteExpiresAt: invite?.expiresAt };
+        return { ...emp, access, invitedAt: invite?.sentAt };
       })
     );
   },

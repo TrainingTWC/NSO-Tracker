@@ -31,13 +31,14 @@ There is no signup, so a new database has nobody who can log in. Create the firs
 npx convex run employees:seedDemoEmployee '{"email":"you@thirdwavecoffee.in","name":"Your Name"}'
 ```
 
-It also seeds the default task standards. Then give that admin a temporary password (printed in your terminal only, shown once):
+It also seeds the default task standards. Then sign in with Employee ID `EMP001` and that email: a code is emailed to you. (So the email setup below must be done first.) Invite everyone else in **Admin → Users → Add user**.
 
-```bash
-npx convex run passwordAuth:issueTempPasswordCli '{"email":"you@thirdwavecoffee.in"}'   # add --prod for prod
-```
+### Email setup (needed for sign-in codes and invites)
 
-Sign in with Employee ID `EMP001`, that email and the temp password, and choose your own password when asked. Then invite everyone else in **Editing → Users → Add User** (the app shows each person's one-time temp password; fill in phone numbers there).
+1. In Resend, add the domain `prismintelligence.in` and let it add its DNS records in Cloudflare; wait until it shows Verified.
+2. Create a Resend API key (sending access only). **Put it in the Convex dashboard yourself** (deployment → Settings → Environment Variables) as `RESEND_API_KEY`. Never paste it into chat or a file.
+3. Also set `APP_URL` = `https://nsotracker.prismintelligence.in` and `EMAIL_FROM` = `NSO Tracker <nsotracker@prismintelligence.in>` on each deployment (dev and prod separately).
+4. Without `RESEND_API_KEY` nobody can sign in: the app says a code was sent but none arrives (a line "RESEND_API_KEY is not set" appears in the Convex logs).
 
 ## Move to the new Convex database and Third Wave's GitHub
 
@@ -50,7 +51,7 @@ Sign in with Employee ID `EMP001`, that email and the temp password, and choose 
 
 ## Security tests
 
-`reference/convex-password-login.test.ts.txt` is the current login suite (12 tests, needs vitest `environment: "node"` because login runs on Node). The older suite below predates the password login: its login-code and webhook tests no longer apply, its token/admin tests still do. It was (23 tests: login-code limits, token-gated queries, [webhook secret: those tests no longer apply, the webhook was removed], admin and self-edit rules, seed) was run in a throwaway copy using the repo's documented harness. To use it in the repo:
+`reference/convex-code-login.test.ts.txt` is the current login suite (14 tests; needs vitest + convex-test; it fakes the email service and fake timers). `reference/convex-password-login.test.ts.txt` is the previous password suite and `reference/convex-security.test.ts.txt` the older one; their login tests are obsolete, the token/admin tests still apply.
 
 ```bash
 npm i -D convex-test vitest @edge-runtime/vm

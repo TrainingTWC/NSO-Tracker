@@ -1,11 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, Eye, EyeOff, IdCard, Link2, Mail, Lock } from "lucide-react";
+import { ArrowLeft, ArrowRight, IdCard, KeyRound, Mail } from "lucide-react";
 import { useAuth } from "../lib/auth-context";
 import { Button } from "../components/ui/Button";
 import { Field } from "../components/ui/Field";
 import { Input } from "../components/ui/Input";
-import { IconButton } from "../components/ui/IconButton";
 import { Banner } from "../components/ui/Banner";
 import { ThemeToggle } from "../components/ui/ThemeToggle";
 
@@ -28,23 +27,48 @@ function BrandMark({ size = 40 }: { size?: number }) {
   );
 }
 
+const RESEND_SECONDS = 60;
+
 export default function Login() {
-  const { login } = useAuth();
+  const { requestCode, verifyCode } = useAuth();
   const navigate = useNavigate();
 
+  const [step, setStep] = useState<"details" | "code">("details");
   const [employeeId, setEmployeeId] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [cooldown, setCooldown] = useState(0);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const sendCode = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      await requestCode(employeeId.trim(), email.trim());
+      setStep("code");
+      setCode("");
+      setCooldown(RESEND_SECONDS);
+    } catch {
+      setError("Couldn't send the code. Check your connection and try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setLoading(true);
     try {
-      await login(employeeId, email, password);
+      await verifyCode(employeeId.trim(), email.trim(), code);
       navigate("/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Sign in failed. Please try again.");
@@ -53,7 +77,11 @@ export default function Login() {
     }
   };
 
-  const ready = Boolean(employeeId && email && password);
+  const backToDetails = () => {
+    setStep("details");
+    setCode("");
+    setError("");
+  };
 
   return (
     <div className="flex flex-col min-[900px]:flex-row min-h-dvh" style={{ background: "var(--bg)", position: "relative", zIndex: 1 }}>
@@ -98,7 +126,7 @@ export default function Login() {
             })}
           </ul>
         </div>
-        <p style={{ color: "#9C8F84", fontSize: 13, margin: 0 }}>Access is by invitation from a Super Admin.</p>
+        <p style={{ color: "#9C8F84", fontSize: 13, margin: 0 }}>Access is by invitation. Sign in with a code we email you.</p>
       </aside>
 
       <div className="flex min-[900px]:hidden" style={{ width: "100%", background: "#1A1512", color: "#D9CFC6", padding: "24px 20px", alignItems: "center", gap: 12 }}>
@@ -115,94 +143,120 @@ export default function Login() {
         </div>
 
         <div style={{ margin: "auto", width: "100%", maxWidth: 400, paddingTop: 24 }}>
-          <h1 className="t-h1" style={{ marginBottom: 6 }}>
-            Sign in
-          </h1>
-          <p className="t-body muted" style={{ margin: "0 0 24px" }}>
-            Use the Employee ID and work email your admin registered.
-          </p>
+          {step === "details" ? (
+            <>
+              <h1 className="t-h1" style={{ marginBottom: 6 }}>
+                Sign in
+              </h1>
+              <p className="t-body muted" style={{ margin: "0 0 24px" }}>
+                Enter your Employee ID and work email. We&apos;ll email you a 6-digit code. No password needed.
+              </p>
 
-          <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-            {error && <Banner tone="late">{error}</Banner>}
+              <form onSubmit={sendCode} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+                {error && <Banner tone="late">{error}</Banner>}
 
-            <Field label="Employee ID" htmlFor="login-employee-id">
-              <Input
-                id="login-employee-id"
-                type="text"
-                icon={IdCard}
-                mono
-                style={{ textTransform: "uppercase" }}
-                placeholder="EMP001"
-                autoComplete="username"
-                value={employeeId}
-                onChange={(e) => setEmployeeId(e.target.value)}
-                required
-                autoFocus
-              />
-            </Field>
-
-            <Field label="Work email" htmlFor="login-email">
-              <Input
-                id="login-email"
-                type="email"
-                icon={Mail}
-                placeholder="you@thirdwavecoffee.in"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </Field>
-
-            <div className="field">
-              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
-                <label htmlFor="login-password" className="label">
-                  Password
-                </label>
-                <span className="hint">Forgot it? Ask your admin to reset.</span>
-              </div>
-              <div style={{ position: "relative" }}>
-                <div className="input-wrap">
-                  <Lock aria-hidden="true" />
+                <Field label="Employee ID" htmlFor="login-employee-id">
                   <Input
-                    id="login-password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    id="login-employee-id"
+                    type="text"
+                    icon={IdCard}
+                    mono
+                    style={{ textTransform: "uppercase" }}
+                    placeholder="EMP001"
+                    autoComplete="username"
+                    value={employeeId}
+                    onChange={(e) => setEmployeeId(e.target.value)}
                     required
-                    style={{ paddingRight: 48 }}
+                    autoFocus
                   />
-                </div>
-                <div style={{ position: "absolute", right: 6, top: 4 }}>
-                  <IconButton
-                    icon={showPassword ? EyeOff : Eye}
-                    label={showPassword ? "Hide password" : "Show password"}
-                    onClick={() => setShowPassword((v) => !v)}
-                    style={{ width: 36, height: 36 }}
-                  />
-                </div>
-              </div>
-            </div>
+                </Field>
 
-            <Button
-              id="login-submit"
-              type="submit"
-              variant="primary"
-              size="lg"
-              block
-              loading={loading}
-              disabled={!ready}
-            >
-              {loading ? "Signing in…" : "Sign in"}
-              {!loading && <ArrowRight aria-hidden="true" />}
-            </Button>
-          </form>
+                <Field label="Work email" htmlFor="login-email">
+                  <Input
+                    id="login-email"
+                    type="email"
+                    icon={Mail}
+                    placeholder="you@thirdwavecoffee.in"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                  />
+                </Field>
+
+                <Button
+                  id="login-submit"
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  block
+                  loading={loading}
+                  disabled={!employeeId.trim() || !email.trim()}
+                >
+                  {loading ? "Sending code…" : "Email me a code"}
+                  {!loading && <ArrowRight aria-hidden="true" />}
+                </Button>
+              </form>
+            </>
+          ) : (
+            <>
+              <h1 className="t-h1" style={{ marginBottom: 6 }}>
+                Check your email
+              </h1>
+              <p className="t-body muted" style={{ margin: "0 0 24px" }}>
+                If <span className="mono">{email.trim()}</span> matches an active account, a 6-digit code is on its way. It works once and
+                expires in 10 minutes.
+              </p>
+
+              <form onSubmit={handleVerify} style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+                {error && <Banner tone="late">{error}</Banner>}
+
+                <Field label="6-digit code" htmlFor="login-code">
+                  <Input
+                    id="login-code"
+                    type="text"
+                    icon={KeyRound}
+                    mono
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={9}
+                    placeholder="123456"
+                    style={{ letterSpacing: "0.3em", fontSize: 18 }}
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    required
+                    autoFocus
+                  />
+                </Field>
+
+                <Button
+                  id="login-verify"
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  block
+                  loading={loading}
+                  disabled={code.replace(/\D/g, "").length !== 6}
+                >
+                  {loading ? "Signing in…" : "Sign in"}
+                  {!loading && <ArrowRight aria-hidden="true" />}
+                </Button>
+
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <Button type="button" variant="ghost" size="sm" icon={ArrowLeft} onClick={backToDetails} disabled={loading}>
+                    Change details
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => sendCode()} disabled={loading || cooldown > 0}>
+                    {cooldown > 0 ? `Send a new code in ${cooldown}s` : "Send a new code"}
+                  </Button>
+                </div>
+              </form>
+            </>
+          )}
 
           <div style={{ borderTop: "1px solid var(--line)", margin: "28px 0 16px" }} />
-          <p className="t-sm muted" style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: 0 }}>
-            <Link2 aria-hidden="true" style={{ width: 16, height: 16, flex: "none", marginTop: 2 }} />
-            First time here? Open the personal invite link your admin sent you to set a password.
+          <p className="t-sm muted" style={{ margin: 0 }}>
+            No email arrived? Check spam, or ask your admin to confirm your Employee ID and email.
           </p>
         </div>
       </main>

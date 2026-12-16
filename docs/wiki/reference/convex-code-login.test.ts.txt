@@ -1,0 +1,230 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "./_generated/api";
+import schema from "./schema";
+import * as emailMod from "./email";
+import * as codesMod from "./loginCodes";
+import * as inviteMod from "./invites";
+
+const modules = import.meta.glob("./**/*.ts");
+let sent: { to: string[]; subject: string; text: string; html: string }[] = [];
+
+beforeEach(() => {
+  sent = [];
+  process.env.RESEND_API_KEY = "test-key";
+  vi.stubGlobal("fetch", async (_u: string, init: { body: string }) => {
+    sent.push(JSON.parse(init.body));
+    return { ok: true, status: 200 } as Response;
+  });
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function setup() {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async (ctx) => {
+    const mk = (o: Record<string, unknown>) => ctx.db.insert("employees", { phone: "1", isActive: true, ...o } as never);
+    return {
+      admin: await mk({ employeeId: "EMP001", name: "Super", email: "super@x.in", department: "Admin", role: "SuperAdmin" }),
+      bd: await mk({ employeeId: "EMP002", name: "BD <b>", email: "bd@x.in", department: "BD", role: "Viewer" }),
+      gone: await mk({ employeeId: "EMP005", name: "Gone", email: "gone@x.in", department: "HR", role: "Viewer", isActive: false }),
+    };
+  });
+  const flush = async () => {
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  };
+  // ask for a code and read it from the (mocked) outgoing email
+  const getCode = async (employeeId: string, email: string) => {
+    const before = sent.length;
+    await t.mutation(api.loginCodes.requestCode, { employeeId, email });
+    await flush();
+    if (sent.length === before) return null;
+    return /\b(\d{6})\b/.exec(sent[sent.length - 1].text)![1];
+  };
+  const verify = (employeeId: string, email: string, code: string) =>
+    t.mutation(api.loginCodes.verifyCode, { employeeId, email, code }) as Promise<any>;
+  return { t, ids, flush, getCode, verify };
+}
+
+describe("emailed code login", () => {
+  test("happy path: code arrives by email, signs in, session works, code is single use", async () => {
+    const { t, getCode, verify } = await setup();
+    const code = await getCode(" emp002 ", " BD@X.IN ");
+    expect(code).toMatch(/^\d{6}$/);
+    expect(sent[0].to).toEqual(["bd@x.in"]);
+    expect(sent[0].html).toContain("BD &lt;b&gt;"); // name is escaped
+    const ok = await verify("EMP002", "bd@x.in", `${code!.slice(0, 3)} ${code!.slice(3)}`); // pasted with a space
+    expect(ok.success).toBe(true);
+    expect(await t.query(api.stores.listStores, { token: ok.token })).toEqual([]);
+    expect((await verify("EMP002", "bd@x.in", code!)).success).toBe(false); // used up
+  });
+
+  test("unknown / mismatched / deactivated: same answer, nothing sent, nothing stored", async () => {
+    const { t, flush } = await setup();
+    const asks = [
+      ["EMP999", "nobody@x.in"],
+      ["EMP002", "super@x.in"], // id and email belong to different people
+      ["EMP005", "gone@x.in"], // deactivated
+    ];
+    for (const [id, em] of asks) {
+      expect(await t.mutation(api.loginCodes.requestCode, { employeeId: id, email: em })).toEqual({ success: true });
+    }
+    await flush();
+    expect(sent).toHaveLength(0);
+    expect(await t.run((ctx) => ctx.db.query("login_codes").collect())).toHaveLength(0);
+  });
+
+  test("failure message is identical for wrong code, unknown person and no code requested", async () => {
+    const { getCode, verify } = await setup();
+    await getCode("EMP002", "bd@x.in");
+    const a = await verify("EMP002", "bd@x.in", "000000");
+    const b = await verify("EMP999", "nobody@x.in", "000000");
+    const c = await verify("EMP001", "super@x.in", "000000");
+    expect(a).toEqual(b);
+    expect(a).toEqual(c);
+    expect(a.success).toBe(false);
+  });
+
+  test("5 wrong guesses burn the code; even the right code then fails", async () => {
+    const { getCode, verify } = await setup();
+    const code = (await getCode("EMP002", "bd@x.in"))!;
+    const wrong = code === "111111" ? "222222" : "111111";
+    for (let i = 0; i < 5; i++) expect((await verify("EMP002", "bd@x.in", wrong)).success).toBe(false);
+    expect((await verify("EMP002", "bd@x.in", code)).success).toBe(false);
+  });
+
+  test("4 wrong guesses do not stop the right code", async () => {
+    const { getCode, verify } = await setup();
+    const code = (await getCode("EMP002", "bd@x.in"))!;
+    const wrong = code === "111111" ? "222222" : "111111";
+    for (let i = 0; i < 4; i++) await verify("EMP002", "bd@x.in", wrong);
+    expect((await verify("EMP002", "bd@x.in", code)).success).toBe(true);
+  });
+
+  test("code expires after 10 minutes", async () => {
+    const { t, getCode, verify, ids } = await setup();
+    const code = (await getCode("EMP002", "bd@x.in"))!;
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("login_codes").withIndex("by_employeeId", (q) => q.eq("employeeId", ids.bd)).unique();
+      await ctx.db.patch(row!._id, { expiresAt: Date.now() - 1 });
+    });
+    expect((await verify("EMP002", "bd@x.in", code)).success).toBe(false);
+  });
+
+  test("a new code replaces the old one", async () => {
+    const { t, flush, getCode, verify, ids } = await setup();
+    const first = (await getCode("EMP002", "bd@x.in"))!;
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("login_codes").withIndex("by_employeeId", (q) => q.eq("employeeId", ids.bd)).unique();
+      await ctx.db.patch(row!._id, { lastSentAt: Date.now() - 120_000 });
+    });
+    const second = (await getCode("EMP002", "bd@x.in"))!;
+    await flush();
+    if (first !== second) expect((await verify("EMP002", "bd@x.in", first)).success).toBe(false);
+    expect((await verify("EMP002", "bd@x.in", second)).success).toBe(true);
+  });
+
+  test("requests are throttled: 60s gap and 5 per hour", async () => {
+    const { t, getCode, ids } = await setup();
+    expect(await getCode("EMP002", "bd@x.in")).not.toBeNull();
+    expect(await getCode("EMP002", "bd@x.in")).toBeNull(); // too soon
+    for (let i = 0; i < 4; i++) {
+      await t.run(async (ctx) => {
+        const row = await ctx.db.query("login_codes").withIndex("by_employeeId", (q) => q.eq("employeeId", ids.bd)).unique();
+        await ctx.db.patch(row!._id, { lastSentAt: Date.now() - 120_000 });
+      });
+      expect(await getCode("EMP002", "bd@x.in")).not.toBeNull();
+    }
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("login_codes").withIndex("by_employeeId", (q) => q.eq("employeeId", ids.bd)).unique();
+      await ctx.db.patch(row!._id, { lastSentAt: Date.now() - 120_000 });
+    });
+    expect(await getCode("EMP002", "bd@x.in")).toBeNull(); // 6th in the hour
+  });
+
+  test("the plain code is never stored", async () => {
+    const { t, getCode } = await setup();
+    const code = (await getCode("EMP002", "bd@x.in"))!;
+    const rows = JSON.stringify(await t.run((ctx) => ctx.db.query("login_codes").collect()));
+    expect(rows).not.toContain(code);
+    const sched = JSON.stringify(await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect()));
+    expect(sched).not.toContain(code);
+  });
+
+  test("one session per person: signing in again ends the old one", async () => {
+    const { t, flush, getCode, verify, ids } = await setup();
+    const a = await verify("EMP002", "bd@x.in", (await getCode("EMP002", "bd@x.in"))!);
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("login_codes").withIndex("by_employeeId", (q) => q.eq("employeeId", ids.bd)).unique();
+      await ctx.db.patch(row!._id, { lastSentAt: Date.now() - 120_000 });
+    });
+    const b = await verify("EMP002", "bd@x.in", (await getCode("EMP002", "bd@x.in"))!);
+    await flush();
+    expect(await t.query(api.auth.getCurrentUser, { token: a.token })).toBeNull();
+    expect((await t.query(api.auth.getCurrentUser, { token: b.token }))?.employeeId).toBe("EMP002");
+  });
+
+  test("missing email key: no crash, and nothing is logged with the code", async () => {
+    delete process.env.RESEND_API_KEY;
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { t, flush } = await setup();
+    await t.mutation(api.loginCodes.requestCode, { employeeId: "EMP002", email: "bd@x.in" });
+    await flush();
+    expect(sent).toHaveLength(0);
+    expect(spy.mock.calls.flat().join(" ")).not.toMatch(/\d{6}/);
+    spy.mockRestore();
+  });
+});
+
+describe("invitations", () => {
+  test("super admin invites: email sent, status moves not_invited > invited > active", async () => {
+    const { t, flush, getCode, verify, ids } = await setup();
+    const adminCode = (await getCode("EMP001", "super@x.in"))!;
+    const admin = await verify("EMP001", "super@x.in", adminCode);
+    let list = await t.query(api.employees.listAll, { token: admin.token });
+    expect(list.find((e: any) => e.employeeId === "EMP002")!.access).toBe("not_invited");
+    sent.length = 0;
+    expect((await t.mutation(api.invites.sendInvite, { token: admin.token, targetEmployeeId: ids.bd })).success).toBe(true);
+    await flush();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].subject).toMatch(/invited/i);
+    expect(sent[0].to).toEqual(["bd@x.in"]);
+    list = await t.query(api.employees.listAll, { token: admin.token });
+    expect(list.find((e: any) => e.employeeId === "EMP002")!.access).toBe("invited");
+    await verify("EMP002", "bd@x.in", (await getCode("EMP002", "bd@x.in"))!);
+    list = await t.query(api.employees.listAll, { token: admin.token });
+    expect(list.find((e: any) => e.employeeId === "EMP002")!.access).toBe("active");
+    expect(JSON.stringify(list)).not.toMatch(/codeHash|salt/);
+  });
+
+  test("non-super-admin cannot invite; deactivated cannot be invited", async () => {
+    const { t, getCode, verify, ids } = await setup();
+    const bd = await verify("EMP002", "bd@x.in", (await getCode("EMP002", "bd@x.in"))!);
+    await expect(t.mutation(api.invites.sendInvite, { token: bd.token, targetEmployeeId: ids.admin })).rejects.toThrow();
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query("login_codes").withIndex("by_employeeId", (q) => q.eq("employeeId", ids.admin)).unique();
+      expect(row).toBeNull();
+    });
+    const adminCode = (await getCode("EMP001", "super@x.in"))!;
+    const admin = await verify("EMP001", "super@x.in", adminCode);
+    await expect(t.mutation(api.invites.sendInvite, { token: admin.token, targetEmployeeId: ids.gone })).rejects.toThrow(/deactivated/i);
+    await expect(t.mutation(api.invites.sendInvite, { token: "bogus", targetEmployeeId: ids.bd })).rejects.toThrow();
+  });
+});
+
+describe("surface", () => {
+  test("code storage and email senders are internal-only; login functions are public", () => {
+    const internalFns = [codesMod.storeCode, codesMod.employeeBasics, emailMod.deliverLoginCode, emailMod.deliverInvite] as any[];
+    for (const f of internalFns) {
+      expect(f.isInternal).toBe(true);
+      expect(f.isPublic).toBeFalsy();
+    }
+    for (const f of [codesMod.requestCode, codesMod.verifyCode, inviteMod.sendInvite] as any[]) {
+      expect(f.isPublic).toBe(true);
+    }
+  });
+});

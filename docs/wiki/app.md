@@ -4,8 +4,8 @@ NSO Tracker is an **internal Third Wave Coffee tool** for opening new stores (NS
 
 ## Walkthrough, from login
 
-1. You sign in with Employee ID + work email + password. Only people a Super Admin invited have a password.
-2. First time: open the personal invite link your admin sent, enter your Employee ID + email, choose a password (10+ characters) and you are in. After that you sign in normally. 24-hour session.
+1. You sign in with Employee ID + work email. We email a 6-digit code to that address (works once, 10 minutes). There is no password.
+2. New people get an invite email from a Super Admin with a link to the app; they sign in the same way. 24-hour session.
 3. The Dashboard shows every site by stage, with delay counts.
 4. Stores, Map and Gantt views list sites by city, status and timeline.
 5. BD users create a site in the pipeline and fill in its deal dates, then move it through LOI signed and SAM approved.

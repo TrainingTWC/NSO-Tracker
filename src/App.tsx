@@ -14,8 +14,6 @@ import MapView from "./pages/MapView";
 import GanttChart from "./pages/GanttChart";
 import Analytics from "./pages/Analytics";
 import Editing from "./pages/Editing";
-import ChangePassword from "./pages/ChangePassword";
-import Activate from "./pages/Activate";
 import { ToastProvider } from "./components/ui/Toast";
 import { SessionCheck } from "./components/SessionCheck";
 
@@ -50,17 +48,6 @@ function AppRoutes() {
           ) : (
             <Login />
           )
-        }
-      />
-
-      <Route path="/activate" element={<Activate />} />
-
-      <Route
-        path="/change-password"
-        element={
-          <ProtectedRoute>
-            <ChangePassword />
-          </ProtectedRoute>
         }
       />
 

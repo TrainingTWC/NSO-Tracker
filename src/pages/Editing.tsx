@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { Link } from "react-router-dom";
-import { CircleCheck, KeyRound, Pencil, Plus, Trash2, Link2, Copy } from "lucide-react";
+import { KeyRound, Mail, Pencil, Plus, Trash2, Link2 } from "lucide-react";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { useAuth } from "../lib/auth-context";
@@ -26,8 +26,8 @@ type Dept = Doc<"employees">["department"];
 type Role = NonNullable<Doc<"employees">["role"]>;
 type TabKey = "users" | "matrix" | "standards" | "stores";
 type Employee = Doc<"employees"> & {
-  access?: "active" | "invited" | "invite_expired" | "not_invited";
-  inviteExpiresAt?: number;
+  access?: "active" | "invited" | "not_invited";
+  invitedAt?: number;
 };
 
 const DEPARTMENTS: Dept[] = ["Admin", "BD", "Legal", "Finance", "Projects", "SupplyChain", "HR", "Training", "NSO_Ops"];
@@ -51,10 +51,6 @@ function errorText(err: unknown, fallback: string): string {
   return String(e?.data || e?.message || fallback);
 }
 
-function inviteLink(inviteToken: string): string {
-  return `${window.location.origin}${import.meta.env.BASE_URL}#/activate?token=${inviteToken}`;
-}
-
 function accessLabel(emp: Employee): { label: string; tone: "ok" | "risk" | "late" | "neutral"; key: string } {
   if (!emp.isActive) return { label: "Deactivated", tone: "neutral", key: "deactivated" };
   switch (emp.access) {
@@ -62,8 +58,6 @@ function accessLabel(emp: Employee): { label: string; tone: "ok" | "risk" | "lat
       return { label: "Active", tone: "ok", key: "active" };
     case "invited":
       return { label: "Invited", tone: "risk", key: "invited" };
-    case "invite_expired":
-      return { label: "Invite expired", tone: "late", key: "invite_expired" };
     default:
       return { label: "Not invited", tone: "neutral", key: "not_invited" };
   }
@@ -107,62 +101,6 @@ export default function Editing() {
   );
 }
 
-// ─── Shown once: an invite link ───────────────────────────────────
-function InviteShownOnce({
-  name,
-  link,
-  expiresAt,
-  employeeId,
-  email,
-  onDone,
-}: {
-  name: string;
-  link: string;
-  expiresAt?: number;
-  employeeId: string;
-  email: string;
-  onDone: () => void;
-}) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <Banner tone="ok" title={`${name} is added.`}>
-        Send them this invite link privately.
-      </Banner>
-      <div style={{ border: "1.5px solid var(--ink)", borderRadius: 12, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-        <div className="t-over" style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <span>Invite link · shown once</span>
-          {expiresAt && <Tag tone="risk">Expires {new Date(expiresAt).toLocaleDateString("en-IN")}</Tag>}
-        </div>
-        <div className="mono" style={{ background: "var(--sunken)", borderRadius: 8, padding: "10px 12px", fontSize: 12, wordBreak: "break-all", userSelect: "all" }}>
-          {link}
-        </div>
-        <Button variant="primary" icon={copied ? CircleCheck : Copy} onClick={copy} block>
-          {copied ? "Copied" : "Copy"}
-        </Button>
-        <ul className="t-sm soft" style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4 }}>
-          <li>They open the link, enter their Employee ID and email, and create a password.</li>
-          <li>The link works once. Use Send invite again if it&apos;s lost.</li>
-        </ul>
-        <p className="t-xs muted" style={{ margin: 0 }}>
-          Employee ID <span className="mono">{employeeId}</span> · email <span className="mono">{email}</span>
-        </p>
-      </div>
-      <Button variant="secondary" onClick={onDone} block>
-        Done, I&apos;ve sent it
-      </Button>
-    </div>
-  );
-}
-
 // ─── Users ─────────────────────────────────────────────────────────
 function UsersTab({ token }: { token: string }) {
   const employees = useQuery(api.employees.listAll, { token }) as Employee[] | undefined;
@@ -183,7 +121,6 @@ function UsersTab({ token }: { token: string }) {
     all: employees.length,
     active: employees.filter((e) => e.isActive && e.access === "active").length,
     invited: employees.filter((e) => e.isActive && e.access === "invited").length,
-    invite_expired: employees.filter((e) => e.isActive && e.access === "invite_expired").length,
     not_invited: employees.filter((e) => e.isActive && (!e.access || e.access === "not_invited")).length,
     deactivated: employees.filter((e) => !e.isActive).length,
   };
@@ -202,7 +139,6 @@ function UsersTab({ token }: { token: string }) {
     { key: "all", label: "All", count: counts.all },
     { key: "active", label: "Active", count: counts.active },
     { key: "invited", label: "Invited", count: counts.invited },
-    { key: "invite_expired", label: "Invite expired", count: counts.invite_expired },
     { key: "not_invited", label: "Not invited", count: counts.not_invited },
     { key: "deactivated", label: "Deactivated", count: counts.deactivated },
   ];
@@ -318,7 +254,7 @@ function EmployeeDrawer({
   const toast = useToast();
   const createEmployee = useMutation(api.employees.createEmployee);
   const updateRole = useMutation(api.employees.updateRole);
-  const createInvite = useMutation(api.invites.createInvite);
+  const sendInvite = useMutation(api.invites.sendInvite);
 
   const isSelf = mode === "manage" && employee?._id === me?._id;
   const [form, setForm] = useState(() =>
@@ -346,13 +282,6 @@ function EmployeeDrawer({
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [invite, setInvite] = useState<{ name: string; link: string; expiresAt: number; employeeId: string; email: string } | null>(null);
-  const [confirmIssue, setConfirmIssue] = useState(false);
-
-  const issue = async (targetId: Id<"employees">, who: { name: string; employeeId: string; email: string }) => {
-    const res = await createInvite({ token, targetEmployeeId: targetId });
-    setInvite({ ...who, link: inviteLink(res.inviteToken), expiresAt: res.expiresAt });
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -372,8 +301,9 @@ function EmployeeDrawer({
           role: form.role as Role,
           designation: form.designation,
         });
-        await issue(newId, { name: form.name.trim(), employeeId, email });
-        toast({ tone: "ok", text: `${form.name.trim()} added.` });
+        await sendInvite({ token, targetEmployeeId: newId as Id<"employees"> });
+        toast({ tone: "ok", text: `${form.name.trim()} added. An invite is on its way to ${email}.` });
+        onClose();
       } else if (employee) {
         await updateRole({
           token,
@@ -395,29 +325,27 @@ function EmployeeDrawer({
     }
   };
 
-  const handleIssue = async () => {
+  const handleResend = async () => {
     if (!employee) return;
     setLoading(true);
     setError("");
     try {
-      await issue(employee._id, { name: employee.name, employeeId: employee.employeeId, email: employee.email });
+      await sendInvite({ token, targetEmployeeId: employee._id });
+      toast({ tone: "ok", text: `Invite emailed to ${employee.email}.` });
     } catch (err: unknown) {
-      setError(errorText(err, "Could not create the invite link."));
+      setError(errorText(err, "Could not send the invite."));
     } finally {
       setLoading(false);
-      setConfirmIssue(false);
     }
   };
 
   const accessText =
     employee?.access === "active"
-      ? "Active: has a password"
+      ? "Active: has signed in"
       : employee?.access === "invited"
-        ? "Invited: waiting for them to use the link"
-        : employee?.access === "invite_expired"
-          ? "Invite expired: send a new one"
-          : "Not invited: can't sign in";
-  const issueLabel = employee?.access === "active" ? "Reset access" : "Send invite";
+        ? "Invited: hasn't signed in yet"
+        : "Not invited yet";
+  const issueLabel = employee?.access === "not_invited" || !employee?.access ? "Send invite" : "Resend invite";
   const title = mode === "add" ? "Add user" : `Manage ${employee?.name ?? "user"}`;
 
   return (
@@ -426,46 +354,20 @@ function EmployeeDrawer({
         open
         onClose={onClose}
         title={title}
-        description={mode === "add" ? "They get a personal invite link to set their password." : undefined}
+        description={mode === "add" ? "They get an email invite. They sign in with a code emailed to them, so there is no password." : undefined}
         busy={loading}
         footer={
-          invite && mode === "add" ? (
-            <Button variant="secondary" onClick={onClose}>
-              Close
+          <>
+            <Button variant="secondary" onClick={onClose} disabled={loading}>
+              Cancel
             </Button>
-          ) : (
-            <>
-              <Button variant="secondary" onClick={onClose} disabled={loading}>
-                Cancel
-              </Button>
-              <Button variant="primary" type="submit" form="employee-form" loading={loading}>
-                {mode === "add" ? "Add and create invite link" : "Save changes"}
-              </Button>
-            </>
-          )
+            <Button variant="primary" type="submit" form="employee-form" loading={loading}>
+              {mode === "add" ? "Add and send invite" : "Save changes"}
+            </Button>
+          </>
         }
       >
-        {invite && mode === "add" ? (
-          <InviteShownOnce
-            name={invite.name}
-            link={invite.link}
-            expiresAt={invite.expiresAt}
-            employeeId={invite.employeeId}
-            email={invite.email}
-            onDone={() => setInvite(null)}
-          />
-        ) : (
-          <form id="employee-form" onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            {invite && (
-              <InviteShownOnce
-                name={invite.name}
-                link={invite.link}
-                expiresAt={invite.expiresAt}
-                employeeId={invite.employeeId}
-                email={invite.email}
-                onDone={() => setInvite(null)}
-              />
-            )}
+        <form id="employee-form" onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             {error && <Banner tone="late">{error}</Banner>}
             {isSelf && <Banner tone="info">You can&apos;t change your own role, department or status.</Banner>}
 
@@ -534,26 +436,15 @@ function EmployeeDrawer({
                 <div className="t-over">Sign-in</div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                   <span className="t-sm soft">{accessText}</span>
-                  <Button variant="secondary" size="sm" icon={KeyRound} onClick={() => setConfirmIssue(true)} disabled={loading}>
+                  <Button variant="secondary" size="sm" icon={Mail} onClick={handleResend} disabled={loading}>
                     {issueLabel}
                   </Button>
                 </div>
               </div>
             )}
           </form>
-        )}
       </Drawer>
 
-      <ConfirmDialog
-        open={confirmIssue}
-        title={employee?.access === "active" ? "Reset access?" : "Send an invite link?"}
-        body={`Issue a new invite link? This signs ${employee?.name ?? "this person"} out everywhere and their old password stops working until they use the new link.`}
-        confirmLabel={issueLabel}
-        tone="danger"
-        busy={loading}
-        onConfirm={handleIssue}
-        onCancel={() => setConfirmIssue(false)}
-      />
     </>
   );
 }

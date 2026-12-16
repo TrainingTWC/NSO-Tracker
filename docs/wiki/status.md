@@ -14,7 +14,7 @@
 - `upsertCachedEmployee` and `seedDemoEmployee` are internal-only (a public call could have created an admin account).
 - Prism webhook deleted (404 on both new deployments).
 - Every store/task/history/metrics/employee query needs a valid login token. The open `employees.list` is gone.
-- Login switched to Employee ID + email + password, invite-only, switched to personal invite links (no temp password) and deployed to dev robust-rooster-181, tested end to end there 2026-12-15 (23 live checks + 12 local tests); dev restored to its pre-test state; NOT yet on prod scintillating-goshawk-841 (prod still runs the old code login); frontend/deploy.yml not moved: scrypt, lockout, forced first-time change, admin invite/reset. 10 tests in `reference/convex-password-login.test.ts.txt`.
+- Login is Employee ID + email + emailed 6-digit code (2026-12-16; replaces password and invite-link login). 14 local tests pass (3 deliberate breaks each caught). NOT yet deployed anywhere: dev still runs the password version, prod the old code login. Needs RESEND_API_KEY etc. (see runbook) before it can be tried for real.
 - One shared definition of admin; nobody edits their own role/department/active flag; employee directory admin-only; email clashes refused.
 - `npm audit fix`: 0 vulnerabilities (was 22, 1 critical).
 - `ErrorBoundary`: if a session is replaced or expires mid-use, the user lands on login instead of a blank page (found by the gstack review).
@@ -23,10 +23,10 @@
 
 ## Redesign: "Roastery Board" (2026-12-16, working tree only)
 
-- **Done (not committed, not deployed):** tokens and fonts (`index.css`), UI kit (`src/components/ui/`), shell (sidebar, topbar, tab bar, drawer nav, collapsible rail), sign in, activate, change password, dashboard, stores, store detail with task list and snag log, site editor, bulk editor, map chrome, timeline, analytics, admin. Legacy CSS removed.
+- **Done (committed as a5334ed, not deployed):** tokens and fonts (`index.css`), UI kit (`src/components/ui/`), shell (sidebar, topbar, tab bar, drawer nav, collapsible rail), sign in (now a two-step emailed-code screen), dashboard, stores, store detail with task list and snag log, site editor, bulk editor, map chrome, timeline, analytics, admin. Legacy CSS removed.
 - **Checks run:** `npm run build` and `npx tsc -p convex --noEmit` pass. Lint went from 77 to 17 problems (13 errors left are pre-existing in `convex/` and two context files).
 - **Checked visually (headless Chrome):** sign in at 1440 and 390; shell at 1440, 900 and 390; collapsed rail; mobile nav drawer. Data screens were not seen with real data (no login in the sandbox).
-- **Pending:** owner to look at every screen with real data in light and dark. Real India map (next task). Map pins are still SVG circles, not buttons, because the map component is out of scope. Admin invite flow and the Activate page need a real invite to be tested end to end.
+- **Pending:** owner to look at every screen with real data in light and dark. Real India map (next task). Map pins are still SVG circles, not buttons, because the map component is out of scope. The emailed-code login and invite emails need real email set up to test end to end.
 
 ## Pending
 

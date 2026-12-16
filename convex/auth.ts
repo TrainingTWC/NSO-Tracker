@@ -1,9 +1,8 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 
-// Login itself (employee ID + email + password) lives in passwordAuth.ts, which
-// runs on Node so it can use a proper password hash. This file only reads and
-// ends sessions.
+// Login (Employee ID + email + emailed code) lives in loginCodes.ts. This file
+// only reads and ends sessions.
 
 // ─── Get Current User from Session Token ────────────────────────
 export const getCurrentUser = query({

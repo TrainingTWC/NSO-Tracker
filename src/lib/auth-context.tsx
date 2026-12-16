@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 
 interface User {
@@ -14,8 +14,10 @@ interface User {
 interface AuthContextType {
   user: User | null | undefined; // undefined = loading
   token: string | null;
-  login: (employeeId: string, email: string, password: string) => Promise<void>;
-  activate: (inviteToken: string, employeeId: string, email: string, password: string) => Promise<void>;
+  /** Step 1: email a sign-in code. Always resolves; it never reveals whether the account exists. */
+  requestCode: (employeeId: string, email: string) => Promise<void>;
+  /** Step 2: check the code and sign in. Throws a generic error on failure. */
+  verifyCode: (employeeId: string, email: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
   isAdmin: boolean;
   canAccessDepartment: (dept: string) => boolean;
@@ -35,8 +37,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     token ? { token } : "skip"
   );
 
-  const loginAction = useAction(api.passwordAuth.login);
-  const activateAction = useAction(api.passwordAuth.activate);
+  const requestCodeMut = useMutation(api.loginCodes.requestCode);
+  const verifyCodeMut = useMutation(api.loginCodes.verifyCode);
   const logoutMut = useMutation(api.auth.logout);
 
   // If session is invalid, clean up
@@ -47,17 +49,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [token, user]);
 
-  const login = async (employeeId: string, email: string, password: string): Promise<void> => {
-    const result = await loginAction({ employeeId, email, password });
-    if (!result.success) {
-      throw new Error(result.error);
-    }
-    localStorage.setItem(TOKEN_KEY, result.token);
-    setToken(result.token);
+  const requestCode = async (employeeId: string, email: string): Promise<void> => {
+    await requestCodeMut({ employeeId, email });
   };
 
-  const activate = async (inviteToken: string, employeeId: string, email: string, password: string): Promise<void> => {
-    const result = await activateAction({ inviteToken, employeeId, email, password });
+  const verifyCode = async (employeeId: string, email: string, code: string): Promise<void> => {
+    const result = await verifyCodeMut({ employeeId, email, code });
     if (!result.success) {
       throw new Error(result.error);
     }
@@ -89,8 +86,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         token,
-        login,
-        activate,
+        requestCode,
+        verifyCode,
         logout,
         isAdmin,
         canAccessDepartment,

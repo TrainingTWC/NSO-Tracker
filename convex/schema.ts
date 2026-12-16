@@ -69,6 +69,7 @@ export default defineSchema({
     isActive: v.boolean(),
     role: v.optional(v.union(v.literal("SuperAdmin"), v.literal("Admin"), v.literal("Creator"), v.literal("Editor"), v.literal("Viewer"))),
     designation: v.optional(v.string()),
+    lastLoginAt: v.optional(v.number()),
   })
     .index("by_email", ["email"])
     .index("by_employeeId", ["employeeId"]),
@@ -91,26 +92,24 @@ export default defineSchema({
     description: v.optional(v.string()), // Rich notes / instructions for the milestone
   }).index("by_department", ["department"]),
 
-  // ─── Auth: password credentials (kept apart from employees so a hash can
-  // never leak through an employee query). No row = not invited = can't log in.
-  credentials: defineTable({
-    employeeId: v.id("employees"),
-    hash: v.string(), // scrypt$N$r$p$salt$hash
-    mustChange: v.optional(v.boolean()), // legacy (temp-password flow); unused now
-    failedCount: v.number(), // wrong passwords since last success / lockout
-    lockedUntil: v.optional(v.number()),
-    updatedAt: v.number(),
-  }).index("by_employeeId", ["employeeId"]),
-
-  // ─── Auth: invite links. Only a SHA-256 of the secret link token is stored.
+  // ─── Auth: invitations (an email was sent; nothing secret is stored) ───────
   invites: defineTable({
     employeeId: v.id("employees"),
-    tokenHash: v.string(),
+    sentAt: v.number(),
+  }).index("by_employeeId", ["employeeId"]),
+
+  // ─── Auth: emailed sign-in codes. One row per person; only a salted hash of
+  // the current code is kept. Also holds the send limits.
+  login_codes: defineTable({
+    employeeId: v.id("employees"),
+    codeHash: v.optional(v.string()),
+    salt: v.optional(v.string()),
     expiresAt: v.number(),
-    createdAt: v.number(),
-  })
-    .index("by_tokenHash", ["tokenHash"])
-    .index("by_employeeId", ["employeeId"]),
+    attempts: v.number(), // wrong guesses on the current code
+    lastSentAt: v.number(),
+    windowStart: v.number(),
+    sentInWindow: v.number(),
+  }).index("by_employeeId", ["employeeId"]),
 
   // ─── Auth: Sessions ──────────────────────────────────────────
   sessions: defineTable({
