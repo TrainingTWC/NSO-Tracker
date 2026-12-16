@@ -38,45 +38,48 @@ async function send(to: string, subject: string, html: string, text: string): Pr
   }
 }
 
-// ─── Look: the app's "Roastery Board" design. Email clients ignore most CSS, so
-// this is table-based with inline styles; web fonts fall back to system ones.
+// ─── Look: the app's "Roastery Board" espresso + amber. The email is dark on
+// purpose: dark backgrounds survive Gmail/Outlook dark-mode inversion, so it
+// looks the same in every inbox. Email clients ignore most CSS, so it is
+// table-based with inline styles. Font stacks use SINGLE quotes because they
+// sit inside style="..." attributes.
 const C = {
-  bg: "#F2F1EC",
-  card: "#FFFFFF",
-  sunken: "#EAE7E0",
-  ink: "#1D1814",
-  ink2: "#463E37",
-  muted: "#6A6058",
-  line: "#E2DED6",
-  espresso: "#1A1512",
+  page: "#1A1512", // espresso
+  card: "#26201B",
+  box: "#14100D",
+  line: "#3A302A",
+  cream: "#F7F3EC",
+  text: "#D9CFC6",
+  muted: "#9C8F84",
   amber: "#E8A25C",
-  accent: "#9C4F14",
+  onAmber: "#1A1512",
 };
-const SANS = 'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif';
-const DISPLAY = '"Bricolage Grotesque",Inter,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif';
-const MONO = '"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace';
+const SANS = "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
+const DISPLAY = "'Bricolage Grotesque',Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif";
+const MONO = "'JetBrains Mono',ui-monospace,Menlo,Consolas,'Courier New',monospace";
 
 function layout(preheader: string, heading: string, inner: string): string {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(heading)}</title></head>
-<body style="margin:0;padding:0;background:${C.bg};">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${C.bg};">${esc(preheader)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.bg};"><tr><td align="center" style="padding:32px 16px;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;">
-    <tr><td style="background:${C.espresso};border-radius:12px 12px 0 0;padding:20px 28px;">
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><meta name="supported-color-schemes" content="dark light"><title>${esc(heading)}</title></head>
+<body bgcolor="${C.page}" style="margin:0;padding:0;background:${C.page};">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${C.page};">${esc(preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.page}" style="background:${C.page};"><tr><td align="center" style="padding:28px 14px 36px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:540px;">
+    <tr><td style="padding:4px 6px 22px;">
       <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-        <td width="36" height="36" align="center" valign="middle" style="width:36px;height:36px;background:${C.amber};border-radius:9px;color:${C.espresso};font-family:${DISPLAY};font-weight:800;font-size:17px;line-height:36px;">N</td>
-        <td style="padding-left:12px;">
-          <div style="font-family:${DISPLAY};font-weight:700;font-size:17px;line-height:20px;color:#FFFFFF;">NSO Tracker</div>
-          <div style="font-family:${SANS};font-size:11px;line-height:16px;letter-spacing:.08em;text-transform:uppercase;color:#9C8F84;">Third Wave Coffee &middot; internal</div>
+        <td width="44" height="44" align="center" valign="middle" bgcolor="${C.amber}" style="width:44px;height:44px;background:${C.amber};border-radius:11px;color:${C.onAmber};font-family:${DISPLAY};font-weight:800;font-size:22px;line-height:44px;">N</td>
+        <td style="padding-left:14px;">
+          <div style="font-family:${DISPLAY};font-weight:800;font-size:22px;line-height:26px;color:${C.cream};">NSO Tracker</div>
+          <div style="font-family:${SANS};font-size:11px;line-height:16px;letter-spacing:2px;text-transform:uppercase;color:${C.muted};">Third Wave Coffee &middot; internal</div>
         </td>
       </tr></table>
     </td></tr>
-    <tr><td style="background:${C.card};border:1px solid ${C.line};border-top:0;border-radius:0 0 12px 12px;padding:32px 28px;font-family:${SANS};color:${C.ink2};font-size:15px;line-height:24px;">
-      <h1 style="margin:0 0 16px;font-family:${DISPLAY};font-weight:700;font-size:26px;line-height:32px;letter-spacing:-.01em;color:${C.ink};">${esc(heading)}</h1>
+    <tr><td bgcolor="${C.card}" style="background:${C.card};border:1px solid ${C.line};border-radius:16px;padding:36px 30px 32px;font-family:${SANS};color:${C.text};font-size:16px;line-height:26px;">
+      <div style="height:4px;width:56px;background:${C.amber};border-radius:2px;margin:0 0 22px;font-size:0;line-height:0;">&nbsp;</div>
+      <h1 style="margin:0 0 14px;font-family:${DISPLAY};font-weight:800;font-size:34px;line-height:38px;letter-spacing:-0.5px;color:${C.cream};">${esc(heading)}</h1>
       ${inner}
     </td></tr>
-    <tr><td style="padding:20px 8px 0;font-family:${SANS};font-size:12px;line-height:18px;color:${C.muted};text-align:center;">
-      NSO Tracker &middot; Third Wave Coffee new store openings<br>This is an automated message. Please don&#39;t reply to it.
+    <tr><td style="padding:22px 10px 0;font-family:${SANS};font-size:12px;line-height:18px;color:${C.muted};text-align:center;">
+      Third Wave Coffee &middot; New Store Operations<br>Automated message. Please don&#39;t reply.
     </td></tr>
   </table>
 </td></tr></table></body></html>`;
@@ -100,10 +103,10 @@ export const deliverLoginCode = internalAction({
     const html = layout(
       `Your NSO Tracker sign-in code is ${code}. It expires in 10 minutes.`,
       "Your sign-in code",
-      `<p style="margin:0 0 20px;">Hi ${esc(who.name)}, enter this code to sign in to NSO Tracker.</p>
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="background:${C.sunken};border-radius:10px;padding:20px 12px;font-family:${MONO};font-weight:700;font-size:34px;line-height:40px;letter-spacing:.35em;color:${C.ink};">${code}</td></tr></table>
-      <p style="margin:20px 0 0;">The code works once and expires in <b style="color:${C.ink};">10 minutes</b>.</p>
-      <p style="margin:16px 0 0;padding-top:16px;border-top:1px solid ${C.line};font-size:13px;line-height:20px;color:${C.muted};">Didn&#39;t try to sign in? You can ignore this email. Nobody can sign in without this code.</p>`
+      `<p style="margin:0 0 24px;font-size:16px;line-height:26px;color:${C.text};">Hi ${esc(who.name)}, enter this code to sign in.</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" bgcolor="${C.box}" style="background:${C.box};border:2px solid ${C.amber};border-radius:14px;padding:26px 8px;font-family:${MONO};font-weight:800;font-size:56px;line-height:62px;letter-spacing:6px;color:${C.amber};">${code}</td></tr></table>
+      <p style="margin:24px 0 0;font-size:16px;line-height:26px;color:${C.text};">It works <b style="color:${C.cream};">once</b> and expires in <b style="color:${C.cream};">10 minutes</b>.</p>
+      <p style="margin:24px 0 0;padding-top:20px;border-top:1px solid ${C.line};font-size:13px;line-height:20px;color:${C.muted};">Didn&#39;t try to sign in? Ignore this email. Nobody can sign in without this code.</p>`
     );
     await send(
       who.email,
@@ -125,19 +128,19 @@ export const deliverInvite = internalAction({
     if (!who) return null;
     const url = (process.env.APP_URL || DEFAULT_APP_URL).replace(/\/+$/, "") + "/";
     const step = (n: number, text: string) =>
-      `<tr><td width="28" valign="top" style="padding:6px 0;"><div style="width:22px;height:22px;border-radius:11px;background:${C.ink};color:#FFFFFF;font-family:${SANS};font-size:12px;font-weight:600;line-height:22px;text-align:center;">${n}</div></td><td style="padding:6px 0;font-size:15px;line-height:24px;color:${C.ink2};">${text}</td></tr>`;
+      `<tr><td width="40" valign="top" style="padding:8px 0;"><div style="width:28px;height:28px;border-radius:14px;background:${C.amber};color:${C.onAmber};font-family:${SANS};font-size:14px;font-weight:800;line-height:28px;text-align:center;">${n}</div></td><td style="padding:8px 0;font-size:16px;line-height:26px;color:${C.text};">${text}</td></tr>`;
     const html = layout(
       "You've been invited to NSO Tracker. Sign in with your Employee ID and a code we email you.",
       "You're invited",
-      `<p style="margin:0 0 20px;">Hi ${esc(who.name)}, you now have access to <b style="color:${C.ink};">NSO Tracker</b>, where Third Wave tracks every new café from first site visit to opening day.</p>
-      <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;"><tr><td style="background:${C.ink};border-radius:8px;"><a href="${esc(url)}" style="display:inline-block;padding:13px 24px;font-family:${SANS};font-size:15px;font-weight:600;color:#FFFFFF;text-decoration:none;">Open NSO Tracker</a></td></tr></table>
-      <div style="font-family:${SANS};font-size:11px;line-height:16px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;color:${C.muted};margin:0 0 6px;">How to sign in</div>
+      `<p style="margin:0 0 26px;font-size:16px;line-height:26px;color:${C.text};">Hi ${esc(who.name)}, you now have access to <b style="color:${C.cream};">NSO Tracker</b>, where Third Wave tracks every new café from first site visit to opening day.</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 30px;"><tr><td align="center" bgcolor="${C.amber}" style="background:${C.amber};border-radius:12px;"><a href="${esc(url)}" style="display:block;padding:18px 24px;font-family:${DISPLAY};font-size:19px;font-weight:800;color:${C.onAmber};text-decoration:none;">Open NSO Tracker &rarr;</a></td></tr></table>
+      <div style="font-family:${SANS};font-size:12px;line-height:16px;letter-spacing:2px;text-transform:uppercase;font-weight:700;color:${C.muted};margin:0 0 6px;">How to sign in</div>
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
-        ${step(1, `Enter your <b style="color:${C.ink};">Employee ID</b> and this email address.`)}
+        ${step(1, `Enter your <b style="color:${C.cream};">Employee ID</b> and this email address.`)}
         ${step(2, "We email you a 6-digit code.")}
-        ${step(3, "Enter the code. There is no password to remember.")}
+        ${step(3, "Type it in. No password to remember.")}
       </table>
-      <p style="margin:20px 0 0;padding-top:16px;border-top:1px solid ${C.line};font-size:13px;line-height:20px;color:${C.muted};">Button not working? Copy this link into your browser:<br><span style="font-family:${MONO};color:${C.accent};word-break:break-all;">${esc(url)}</span></p>`
+      <p style="margin:26px 0 0;padding-top:20px;border-top:1px solid ${C.line};font-size:13px;line-height:20px;color:${C.muted};">Button not working? Copy this link into your browser:<br><span style="font-family:${MONO};color:${C.amber};word-break:break-all;">${esc(url)}</span></p>`
     );
     await send(
       who.email,
