@@ -2,7 +2,7 @@
 
 ## Branch state
 
-- `main` = original app + GitHub Pages fix. **Still has the security holes.**
+- `main` = original app + GitHub Pages fix. **Still has the security holes.** Branch `security-hardening` (all the work) was pushed to GitHub on 2026-12-16 (head 3616834). Not merged: merging to `main` triggers `deploy.yml`, which would publish the new frontend against the OLD Convex backend (rare-tapir-96) and break the Pages site. Decide what to do with that workflow first.
 - `security-hardening` = all fixes below. **Local only: not pushed, not merged, not deployed.** Merge/deploy only when the owner says so.
 - Old deployment `rare-tapir-96` is still running the *unfixed* backend. The fixes only protect it once deployed (or never, if you move to the new database first).
 
