@@ -33,3 +33,5 @@ Settled by the owner. Don't re-open without asking.
 - **Permissions tab keeps its "saved, not yet enforced" banner** until the grid is enforced.
 - **No Activate or Change-password pages any more** (passwords are gone).
 - **India map:** only the page chrome is restyled. The SVG outline and pins are unchanged. A real country map is the next task (owner's request).
+
+- **Hosting on Cloudflare, custom domain nsotracker.prismintelligence.in (2026-12-16, owner's choice over AWS).** Published straight from the owner's machine with wrangler; nothing pushed to GitHub. `vite.config.ts` base is `VITE_BASE` if set, else `/NSO-Tracker/` (so the old GitHub Pages build is unchanged).

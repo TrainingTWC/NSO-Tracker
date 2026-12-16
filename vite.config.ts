@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: '/NSO-Tracker/',
+  // GitHub Pages serves under /NSO-Tracker/. The custom domain serves at the root: build with VITE_BASE=/
+  base: process.env.VITE_BASE ?? '/NSO-Tracker/',
   plugins: [tailwindcss(), react()],
 })

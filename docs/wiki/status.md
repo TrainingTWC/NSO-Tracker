@@ -14,7 +14,7 @@
 - `upsertCachedEmployee` and `seedDemoEmployee` are internal-only (a public call could have created an admin account).
 - Prism webhook deleted (404 on both new deployments).
 - Every store/task/history/metrics/employee query needs a valid login token. The open `employees.list` is gone.
-- Login is Employee ID + email + emailed 6-digit code (2026-12-16; replaces password and invite-link login). 14 local tests pass (3 deliberate breaks each caught). NOT yet deployed anywhere: dev still runs the password version, prod the old code login. Needs RESEND_API_KEY etc. (see runbook) before it can be tried for real.
+- Login is Employee ID + email + emailed 6-digit code (2026-12-16; replaces password and invite-link login). 14 local tests pass. Emails restyled (dark espresso + amber, big code). **Live:** Convex prod scintillating-goshawk-841 runs this backend; site at https://nsotracker.prismintelligence.in (Cloudflare Worker). Prod holds one account, EMP001 (SuperAdmin). Backups before the switch: prod-before-code-login.zip, dev-before-code-login.zip (outside the repo).
 - One shared definition of admin; nobody edits their own role/department/active flag; employee directory admin-only; email clashes refused.
 - `npm audit fix`: 0 vulnerabilities (was 22, 1 critical).
 - `ErrorBoundary`: if a session is replaced or expires mid-use, the user lands on login instead of a blank page (found by the gstack review).

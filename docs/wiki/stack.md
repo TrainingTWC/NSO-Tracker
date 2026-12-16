@@ -3,7 +3,7 @@
 - **Front end:** React 19, TypeScript, Vite, Tailwind 4, React Router (HashRouter), lucide icons.
 - **Backend and database:** [Convex](https://convex.dev). Read `convex/_generated/ai/guidelines.md` before touching Convex code (CLAUDE.md requires it).
 - **Email:** Resend (HTTPS API from a Convex action), sender nsotracker@prismintelligence.in.
-- **Hosting (today):** GitHub Pages via `.github/workflows/deploy.yml`, base path `/NSO-Tracker/` (`vite.config.ts`).
+- **Hosting:** Cloudflare Worker (static assets) at https://nsotracker.prismintelligence.in, built with `VITE_BASE=/` (`wrangler.jsonc`). GitHub Pages + `deploy.yml` (base `/NSO-Tracker/`, old app) are left untouched.
 
 ## File map
 

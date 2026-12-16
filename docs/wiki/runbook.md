@@ -40,6 +40,18 @@ It also seeds the default task standards. Then sign in with Employee ID `EMP001`
 3. Also set `APP_URL` = `https://nsotracker.prismintelligence.in` and `EMAIL_FROM` = `NSO Tracker <nsotracker@prismintelligence.in>` on each deployment (dev and prod separately).
 4. Without `RESEND_API_KEY` nobody can sign in: the app says a code was sent but none arrives (a line "RESEND_API_KEY is not set" appears in the Convex logs).
 
+## Deploy to the live site (nsotracker.prismintelligence.in)
+
+The site is a Cloudflare Worker serving the built `dist` folder (config: `wrangler.jsonc`), account "Prismintelligence.in". The backend is Convex prod `scintillating-goshawk-841`. GitHub Pages and `deploy.yml` are untouched and still point at the old app.
+
+1. Backend: `npx convex deploy` (check the target says `scintillating-goshawk-841`). Back up first: `npx convex export --prod --path <file>`.
+2. Frontend, in **PowerShell** (Git Bash rewrites `/`):
+   ```powershell
+   $env:VITE_BASE='/'; $env:VITE_CONVEX_URL='https://scintillating-goshawk-841.convex.cloud'; npm run build
+   $env:CLOUDFLARE_ACCOUNT_ID='<Prismintelligence.in account id>'; npx wrangler deploy
+   ```
+3. Prod needs `RESEND_API_KEY`, `APP_URL`, `EMAIL_FROM` set in the Convex dashboard (done 2026-12-16).
+
 ## Move to the new Convex database and Third Wave's GitHub
 
 1. Create the Convex project; run `npx convex dev` once so `.env.local` points to it.
